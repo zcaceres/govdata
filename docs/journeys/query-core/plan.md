@@ -80,7 +80,8 @@ progress, and every slice has a scenario in `scenarios/query-core/`.
 
 ### Next
 
-*(None — all planned slices for `query-core` are `Done`.)*
+- **Provenance URLs (`verify_url`):** Support optional per-row `verify_url` preservation across formats and optional
+  query-level `verifyUrl` on `Query Result` metadata (`meta`), omitting them when unavailable. From QC-15, D22.
 
 ## Deferred
 
