@@ -1,0 +1,112 @@
+# Required credential missing fails before upstream fetch (QC-7, D8, I3)
+> list-sources
+sample-agency (aliases: sa) auth=none endpoints=2
+secure-agency (aliases: sec) auth=required(SECURE_API_KEY) endpoints=1
+paged-agency (aliases: pg) auth=none endpoints=3
+report-agency (aliases: ra) auth=none endpoints=2
+
+> query secure-agency reports
+error: authentication: missing required environment variable "SECURE_API_KEY" for data source "secure-agency"
+
+# Setting the environment credential allows the query to succeed (QC-7, D8)
+> http-source set-env SECURE_API_KEY top-secret-token-99
+env SECURE_API_KEY set
+
+> query sec reports
+{"source":"secure-agency","endpoint":"reports","data":[{"id":"rpt-1","title":"Quarterly Compliance Summary"}],"meta":{"hasMore":false,"totalCount":1}}
+
+# Upstream 401 echoing the secret redacts it completely and does not retry (QC-7, D8, I3)
+> http-source next-status 401 Invalid key {secret} rejected
+next http-source response will fail with HTTP 401
+
+> query secure-agency reports
+error: authentication: HTTP 401 from secure-agency.reports: Invalid key *** rejected
+
+> clock
+2026-01-05T09:00:00.000Z
+
+# Retry HTTP 429 with Retry-After within the 60s ceiling and succeed (QC-8, D8, D13, D17)
+> http-source next-429 5
+queued HTTP 429 (Retry-After: 5)
+
+> query sample-agency records code=00421 limit=1
+{"source":"sample-agency","endpoint":"records","data":[{"code":"00421","title":"Clean Water Grant","status":"open","active":true}],"meta":{"hasMore":false,"totalCount":2}}
+
+> clock
+2026-01-05T09:00:05.000Z
+
+# Retry transient HTTP 5xx using deterministic 1s -> 2s exponential backoff and succeed (QC-8, D8, D13, D17)
+> http-source next-5xx 503 2
+queued 2 HTTP 503 responses
+
+> query sample-agency records code=00421 limit=1
+{"source":"sample-agency","endpoint":"records","data":[{"code":"00421","title":"Clean Water Grant","status":"open","active":true}],"meta":{"hasMore":false,"totalCount":2}}
+
+> clock
+2026-01-05T09:00:08.000Z
+
+# Exhaust 3 retries on persistent HTTP 429 (1s + 2s + 4s = 7s) and fail with rate_limit (QC-8, D8, D13, D17)
+> http-source next-429 none
+queued HTTP 429 (Retry-After: none)
+> http-source next-429 none
+queued HTTP 429 (Retry-After: none)
+> http-source next-429 none
+queued HTTP 429 (Retry-After: none)
+> http-source next-429 none
+queued HTTP 429 (Retry-After: none)
+
+> query sample-agency records code=00421
+error: rate_limit: HTTP 429 from sample-agency.records after 3 retries: Too many requests
+
+> clock
+2026-01-05T09:00:15.000Z
+
+# Exhaust 3 retries on persistent HTTP 502 (1s + 2s + 4s = 7s) and fail with upstream (QC-8, D8, D13, D17)
+> http-source next-5xx 502 4
+queued 4 HTTP 502 responses
+
+> query sample-agency records code=00421
+error: upstream: HTTP 502 from sample-agency.records after 3 retries: Bad gateway
+
+> clock
+2026-01-05T09:00:22.000Z
+
+# Fail immediately without sleeping when Retry-After exceeds the 60s ceiling (QC-8, D17)
+> http-source next-429 120
+queued HTTP 429 (Retry-After: 120)
+
+> query sample-agency records code=00421
+error: rate_limit: HTTP 429 from sample-agency.records: retry-after 120s exceeds 60s ceiling
+
+> clock
+2026-01-05T09:00:22.000Z
+
+# Fail immediately without sleeping on daily quota exhaustion (QC-8, D17)
+> http-source next-429 none daily
+queued HTTP 429 (daily quota exhausted)
+
+> query sample-agency records code=00421
+error: rate_limit: daily quota exhausted for sample-agency.records: Daily request quota exceeded
+
+> clock
+2026-01-05T09:00:22.000Z
+
+# Classify request timeout and network failure as transport errors (QC-10, D8, D13)
+> http-source next-timeout
+queued timeout failure
+
+> query sample-agency records code=00421
+error: transport: request timed out after 30000ms for sample-agency.records
+
+> http-source next-network-error connection reset by peer
+queued network failure
+
+> query sample-agency records code=00421
+error: transport: network error for sample-agency.records: connection reset by peer
+
+# Clearing the credential restores missing-credential refusal (QC-7, I3)
+> http-source clear-env SECURE_API_KEY
+env SECURE_API_KEY cleared
+
+> query secure-agency reports
+error: authentication: missing required environment variable "SECURE_API_KEY" for data source "secure-agency"

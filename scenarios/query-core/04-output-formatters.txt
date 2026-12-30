@@ -1,0 +1,66 @@
+# Refuse format before any Query has run or with an unknown format name (QC-13, D7)
+> format markdown
+error: validation: no query result available to format; run query or paginate first
+
+> format xml
+error: validation: unknown output format "xml" (expected json, markdown, csv, or summary)
+
+# Query sparse tabular rows with null cells, pipes, quotes, commas, and newlines (QC-13, D7, D19)
+> query report-agency sparse_rows
+{"source":"report-agency","endpoint":"sparse_rows","data":[{"id":"r1","title":"Clean Water","notes":null},{"id":"r2","title":"Air \"Check\", West","notes":"Line 1\nLine 2","category":"water|air"}],"meta":{"hasMore":false,"totalCount":2}}
+
+> format json
+{"source":"report-agency","endpoint":"sparse_rows","data":[{"id":"r1","title":"Clean Water","notes":null},{"id":"r2","title":"Air \"Check\", West","notes":"Line 1\nLine 2","category":"water|air"}],"meta":{"hasMore":false,"totalCount":2}}
+
+> format markdown
+| id | title | notes | category |
+| --- | --- | --- | --- |
+| r1 | Clean Water |  |  |
+| r2 | Air "Check", West | Line 1<br>Line 2 | water\|air |
+
+> format csv
+id,title,notes,category
+r1,Clean Water,,
+r2,"Air ""Check"", West","Line 1
+Line 2",water|air
+
+> format summary
+report-agency.sparse_rows: 2 results (total: 2)
+
+# Format an empty Query Result consistently across all four formats (QC-14, D7, D19)
+> query ra sparse_rows empty=true
+{"source":"report-agency","endpoint":"sparse_rows","data":[],"meta":{"hasMore":false,"totalCount":0}}
+
+> format json
+{"source":"report-agency","endpoint":"sparse_rows","data":[],"meta":{"hasMore":false,"totalCount":0}}
+
+> format markdown
+No results found.
+
+> format csv
+(empty)
+
+> format summary
+report-agency.sparse_rows: 0 results
+
+# Format a nested non-tabular Query Result using its dedicated structured renderer (QC-14, D7)
+> query ra nested_profile
+{"source":"report-agency","endpoint":"nested_profile","data":{"agency":"CPSC","metrics":{"recalls":12,"hazards":["choking","fire"]}},"meta":{"hasMore":false}}
+
+> format markdown
+Agency: CPSC
+Recalls: 12
+Hazards: choking, fire
+
+> format summary
+report-agency.nested_profile: CPSC (12 recalls, 2 hazards)
+
+> format json
+{"source":"report-agency","endpoint":"nested_profile","data":{"agency":"CPSC","metrics":{"recalls":12,"hazards":["choking","fire"]}},"meta":{"hasMore":false}}
+
+# Reset clears the stored Query Result
+> reset
+the world is back to its fixtures
+
+> format summary
+error: validation: no query result available to format; run query or paginate first
