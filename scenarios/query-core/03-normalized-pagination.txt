@@ -1,0 +1,85 @@
+# Single-page Page Info normalization across page, offset, and hasNext sources (QC-11, D5, I4)
+> query paged-agency by_page per_page=2
+{"source":"paged-agency","endpoint":"by_page","data":[{"id":"item-1","name":"Alpha"},{"id":"item-2","name":"Beta"}],"meta":{"hasMore":true,"next":{"kind":"page","page":2},"totalCount":5,"totalPages":3}}
+
+> query pg by_offset limit=2 offset=0
+{"source":"paged-agency","endpoint":"by_offset","data":[{"id":"item-1","name":"Alpha"},{"id":"item-2","name":"Beta"}],"meta":{"hasMore":true,"next":{"kind":"offset","offset":2}}}
+
+> query pg by_has_next per_page=2
+{"source":"paged-agency","endpoint":"by_has_next","data":[{"id":"item-1","name":"Alpha"},{"id":"item-2","name":"Beta"}],"meta":{"hasMore":true,"next":{"kind":"page","page":2}}}
+
+# Collect all pages across page-based, offset-based, and hasNext-based endpoints (QC-12, D5, D16)
+> paginate all paged-agency by_page per_page=2
+{"source":"paged-agency","endpoint":"by_page","data":[{"id":"item-1","name":"Alpha"},{"id":"item-2","name":"Beta"},{"id":"item-3","name":"Gamma"},{"id":"item-4","name":"Delta"},{"id":"item-5","name":"Epsilon"}],"meta":{"hasMore":false,"totalCount":5,"totalPages":3}}
+
+> paginate all pg by_offset limit=2 offset=0
+{"source":"paged-agency","endpoint":"by_offset","data":[{"id":"item-1","name":"Alpha"},{"id":"item-2","name":"Beta"},{"id":"item-3","name":"Gamma"},{"id":"item-4","name":"Delta"},{"id":"item-5","name":"Epsilon"}],"meta":{"hasMore":false}}
+
+> paginate all pg by_has_next per_page=2
+{"source":"paged-agency","endpoint":"by_has_next","data":[{"id":"item-1","name":"Alpha"},{"id":"item-2","name":"Beta"},{"id":"item-3","name":"Gamma"},{"id":"item-4","name":"Delta"},{"id":"item-5","name":"Epsilon"}],"meta":{"hasMore":false}}
+
+# Lazy page iteration yields each non-empty page in order (QC-12, D5)
+> paginate pages paged-agency by_page per_page=2
+page 1: {"source":"paged-agency","endpoint":"by_page","data":[{"id":"item-1","name":"Alpha"},{"id":"item-2","name":"Beta"}],"meta":{"hasMore":true,"next":{"kind":"page","page":2},"totalCount":5,"totalPages":3}}
+page 2: {"source":"paged-agency","endpoint":"by_page","data":[{"id":"item-3","name":"Gamma"},{"id":"item-4","name":"Delta"}],"meta":{"hasMore":true,"next":{"kind":"page","page":3},"totalCount":5,"totalPages":3}}
+page 3: {"source":"paged-agency","endpoint":"by_page","data":[{"id":"item-5","name":"Epsilon"}],"meta":{"hasMore":false,"totalCount":5,"totalPages":3}}
+
+# Stop before yielding an empty trailing page (QC-12, D5, D16)
+> http-source next-empty-trailing-page
+next paginated sequence will include an empty trailing page
+
+> paginate pages pg by_has_next per_page=3
+page 1: {"source":"paged-agency","endpoint":"by_has_next","data":[{"id":"item-1","name":"Alpha"},{"id":"item-2","name":"Beta"},{"id":"item-3","name":"Gamma"}],"meta":{"hasMore":true,"next":{"kind":"page","page":2}}}
+page 2: {"source":"paged-agency","endpoint":"by_has_next","data":[{"id":"item-4","name":"Delta"},{"id":"item-5","name":"Epsilon"}],"meta":{"hasMore":true,"next":{"kind":"page","page":3}}}
+
+> http-source next-empty-trailing-page
+next paginated sequence will include an empty trailing page
+
+> paginate all pg by_has_next per_page=3
+{"source":"paged-agency","endpoint":"by_has_next","data":[{"id":"item-1","name":"Alpha"},{"id":"item-2","name":"Beta"},{"id":"item-3","name":"Gamma"},{"id":"item-4","name":"Delta"},{"id":"item-5","name":"Epsilon"}],"meta":{"hasMore":false}}
+
+# Bound collection at max-pages with truncated flag and next cursor preserved (QC-12, D5, D13, D16)
+> paginate all paged-agency by_page --max-pages=2 per_page=2
+{"source":"paged-agency","endpoint":"by_page","data":[{"id":"item-1","name":"Alpha"},{"id":"item-2","name":"Beta"},{"id":"item-3","name":"Gamma"},{"id":"item-4","name":"Delta"}],"meta":{"hasMore":true,"next":{"kind":"page","page":3},"totalCount":5,"totalPages":3,"truncated":true}}
+
+# Resume from the preserved next cursor to fetch the remaining page (QC-12, D16)
+> paginate all paged-agency by_page --max-pages=2 page=3 per_page=2
+{"source":"paged-agency","endpoint":"by_page","data":[{"id":"item-5","name":"Epsilon"}],"meta":{"hasMore":false,"totalCount":5,"totalPages":3}}
+
+# Refuse invalid or duplicate max-pages before upstream fetch (QC-12, D13)
+> paginate all paged-agency by_page --max-pages=0 per_page=2
+error: validation: maxPages must be a positive integer (got "0")
+
+> paginate all paged-agency by_page --max-pages=0 --max-pages=2 per_page=2
+error: validation: duplicate "--max-pages" option
+
+# Refuse pagination upfront on Endpoints that do not declare pagination (QC-12, D21)
+> paginate all sample-agency detail id=rec-1
+error: validation: endpoint "sample-agency.detail" does not support pagination
+
+> paginate pages sample-agency records code=00421
+error: validation: endpoint "sample-agency.records" does not support pagination
+
+# Empty trailing page disarms cleanly on by_page without leaking into subsequent queries (QC-12, D16)
+> http-source next-empty-trailing-page
+next paginated sequence will include an empty trailing page
+
+> paginate all paged-agency by_page per_page=3
+{"source":"paged-agency","endpoint":"by_page","data":[{"id":"item-1","name":"Alpha"},{"id":"item-2","name":"Beta"},{"id":"item-3","name":"Gamma"},{"id":"item-4","name":"Delta"},{"id":"item-5","name":"Epsilon"}],"meta":{"hasMore":false,"totalCount":5,"totalPages":3}}
+
+> query paged-agency by_page page=2 per_page=3
+{"source":"paged-agency","endpoint":"by_page","data":[{"id":"item-4","name":"Delta"},{"id":"item-5","name":"Epsilon"}],"meta":{"hasMore":false,"totalCount":5,"totalPages":2}}
+
+# Mid-stream failure yields earlier pages in lazy iteration and fails full collection (QC-12, D16)
+> http-source fail-on-call 2 404 Page cursor expired
+call 2 will fail with HTTP 404
+
+> paginate pages paged-agency by_page per_page=2
+page 1: {"source":"paged-agency","endpoint":"by_page","data":[{"id":"item-1","name":"Alpha"},{"id":"item-2","name":"Beta"}],"meta":{"hasMore":true,"next":{"kind":"page","page":2},"totalCount":5,"totalPages":3}}
+error: upstream: HTTP 404 from paged-agency.by_page: Page cursor expired
+
+> http-source fail-on-call 2 404 Page cursor expired
+call 2 will fail with HTTP 404
+
+> paginate all paged-agency by_page per_page=2
+error: upstream: HTTP 404 from paged-agency.by_page: Page cursor expired

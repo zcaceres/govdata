@@ -1,0 +1,101 @@
+# Discover registered Data Sources in the Source Catalog (QC-1, D9, D20)
+> list-sources
+sample-agency (aliases: sa) auth=none endpoints=2
+secure-agency (aliases: sec) auth=required(SECURE_API_KEY) endpoints=1
+paged-agency (aliases: pg) auth=none endpoints=3
+report-agency (aliases: ra) auth=none endpoints=2
+
+# Inspect a Data Source's Endpoints by canonical name and by alias (QC-3, D6, D20, I1)
+> inspect-endpoint sample-agency
+source: sample-agency (aliases: sa) auth=none
+endpoint: records - Search sample agency records
+endpoint: detail - Fetch a single sample agency record by id
+
+> inspect-endpoint sa
+source: sample-agency (aliases: sa) auth=none
+endpoint: records - Search sample agency records
+endpoint: detail - Fetch a single sample agency record by id
+
+# Inspect a single Endpoint's schema-derived parameters and response fields (QC-3, D6, I1)
+> inspect-endpoint sa records
+source: sample-agency
+endpoint: records - Search sample agency records
+param: code (string, required) - Leading-zero classification code
+param: limit (number, optional) - Maximum records to return
+param: active (boolean, optional) - Filter to active records
+param: tags (string[], optional) - Filter by one or more tags
+param: status (enum[open|closed], optional) - Record status
+responseFields: code, title, status, active
+
+# Refuse inspection of unknown Data Source or Endpoint (QC-4, D6, D20)
+> inspect-endpoint unknown-source
+error: validation: unknown data source "unknown-source"
+
+> inspect-endpoint sample-agency bogus
+error: validation: unknown endpoint "bogus" on data source "sample-agency"
+
+# Execute a valid Query via alias with leading-zero string, typed number/boolean/list params (QC-5, D6, D7, D15, D20)
+> query sa records code=00421 limit=1 active=true tags=water,grant
+{"source":"sample-agency","endpoint":"records","data":[{"code":"00421","title":"Clean Water Grant","status":"open","active":true}],"meta":{"hasMore":false,"totalCount":1}}
+
+# Execute a valid Query with repeated list parameter tokens (QC-5, D15)
+> query sample-agency records code=00421 tags=water tags=audit status=closed
+{"source":"sample-agency","endpoint":"records","data":[{"code":"00421","title":"Water Infrastructure Audit","status":"closed","active":false}],"meta":{"hasMore":false,"totalCount":1}}
+
+# Refuse Queries with unknown, missing, empty, or malformed parameters before upstream fetch (QC-6, D6, D15, I2)
+> query sample-agency records code=00421 bogus=1
+error: validation: unknown parameter "bogus"
+
+> query sample-agency records code=00421 __proto__=1
+error: validation: unknown parameter "__proto__"
+
+> query sample-agency records limit=1
+error: validation: missing required parameter "code"
+
+> query sample-agency records code=
+error: validation: parameter "code" cannot be empty
+
+> query sample-agency records code=00421 limit=abc
+error: validation: parameter "limit" must be a finite number (got "abc")
+
+> query sample-agency records code=00421 active=yes
+error: validation: parameter "active" must be "true" or "false" (got "yes")
+
+> query sample-agency records code=00421 status=pending
+error: validation: parameter "status" must be one of: open, closed (got "pending")
+
+# Classify malformed JSON, schema drift, and non-retryable 4xx as upstream errors (QC-9, D8, D18)
+> http-source next-malformed-json
+next http-source response will return malformed JSON
+
+> query sample-agency records code=00421
+error: upstream: malformed JSON response from sample-agency.records
+
+> http-source next-schema-drift
+next http-source response will violate the endpoint schema
+
+> query sample-agency records code=00421
+error: upstream: response schema mismatch from sample-agency.records: items: Invalid input: expected array, received undefined; total: Invalid input: expected number, received undefined
+
+> http-source next-status 404 Record not found
+next http-source response will fail with HTTP 404
+
+> query sample-agency records code=00421
+error: upstream: HTTP 404 from sample-agency.records: Record not found
+
+# Refuse catalog construction when a Data Source alias collides (QC-2, D20)
+> http-source inject-collision sa
+next catalog build will collide on "sa"
+
+> list-sources
+error: validation: catalog collision on identifier "sa"
+
+# Reset restores clean catalog and fixture state
+> reset
+the world is back to its fixtures
+
+> list-sources
+sample-agency (aliases: sa) auth=none endpoints=2
+secure-agency (aliases: sec) auth=required(SECURE_API_KEY) endpoints=1
+paged-agency (aliases: pg) auth=none endpoints=3
+report-agency (aliases: ra) auth=none endpoints=2
