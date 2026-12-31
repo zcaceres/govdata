@@ -4,6 +4,7 @@ sample-agency (aliases: sa) auth=none endpoints=2
 secure-agency (aliases: sec) auth=required(SECURE_API_KEY) endpoints=1
 paged-agency (aliases: pg) auth=none endpoints=3
 report-agency (aliases: ra) auth=none endpoints=3
+doge (aliases: none) auth=none endpoints=5
 
 # Inspect a Data Source's Endpoints by canonical name and by alias (QC-3, D6, D20, I1)
 > inspect-endpoint sample-agency
@@ -99,3 +100,4 @@ sample-agency (aliases: sa) auth=none endpoints=2
 secure-agency (aliases: sec) auth=required(SECURE_API_KEY) endpoints=1
 paged-agency (aliases: pg) auth=none endpoints=3
 report-agency (aliases: ra) auth=none endpoints=3
+doge (aliases: none) auth=none endpoints=5

@@ -1,5 +1,6 @@
 import type { Command } from '../command.ts';
 import { clock } from './clock.ts';
+import { dogeCommand } from './doge.ts';
 import { httpSourceCommand } from './http-source.ts';
 import { formatCommand, inspectEndpointCommand, listSourcesCommand, paginateCommand, queryCommand } from './query.ts';
 
@@ -15,4 +16,5 @@ export const commands: Readonly<Record<string, Command>> = {
   format: formatCommand,
   clock,
   'http-source': httpSourceCommand,
+  doge: dogeCommand,
 };

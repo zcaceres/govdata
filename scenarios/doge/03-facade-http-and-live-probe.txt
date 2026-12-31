@@ -1,0 +1,48 @@
+# Verify DOGE transport timeout and network failures map to normalized transport errors (DG-13, D8, D13)
+> doge next-timeout
+queued doge timeout failure
+
+> query doge grants per_page=1
+error: transport: request timed out after 30000ms for doge.grants
+
+> doge next-network-error connection reset by peer
+queued doge network failure
+
+> query doge statistics
+error: transport: network error for doge.statistics: connection reset by peer
+
+# Verify transport errors propagate cleanly across collectPages (paginate all) and paginatePages (paginate pages) (DG-12, DG-13, D16)
+> doge next-timeout
+queued doge timeout failure
+
+> paginate all doge grants per_page=1
+error: transport: request timed out after 30000ms for doge.grants
+
+> doge next-network-error ECONNREFUSED 127.0.0.1:443
+queued doge network failure
+
+> paginate pages doge grants per_page=1
+error: transport: network error for doge.grants: ECONNREFUSED 127.0.0.1:443
+
+# Verify world command argument validation for new DOGE transport faults
+> doge next-timeout extra
+error: usage: doge next-timeout
+
+> doge next-network-error
+error: usage: doge next-network-error <message>
+
+# Verify clean recovery across all five DOGE endpoints after transport faults
+> query doge contracts per_page=1
+{"source":"doge","endpoint":"contracts","data":[{"piid":"N0016423F3004","agency":"Navy","vendor":"Booz Allen Hamilton","value":220306334,"description":"Professional support services for PEO USC.","fpds_status":"FUNDING ONLY ACTION","fpds_link":"https://www.fpds.gov/ezsearch/jsp/viewLinkController.jsp?agencyID=9700&PIID=N0016423F3004&modNumber=P00031&idvAgencyID=&idvPIID=N0017819D7264&contractType=AWARD","deleted_date":"10/3/2025","savings":6529798,"verify_url":"https://www.fpds.gov/ezsearch/jsp/viewLinkController.jsp?agencyID=9700&PIID=N0016423F3004&modNumber=P00031&idvAgencyID=&idvPIID=N0017819D7264&contractType=AWARD"}],"meta":{"hasMore":true,"next":{"kind":"page","page":2},"totalCount":2,"totalPages":2,"verifyUrl":"https://api.doge.gov/savings/contracts?per_page=1"}}
+
+> query doge leases per_page=1
+{"source":"doge","endpoint":"leases","data":[{"date":"1/30/2025","location":"SAN DIEGO, CA","sq_ft":9563,"description":"True Termination- Vacant Space Buyout","value":348817,"savings":4742953,"agency":"BU ALC TOB FRMS XPL"}],"meta":{"hasMore":true,"next":{"kind":"page","page":2},"totalCount":2,"totalPages":2,"verifyUrl":"https://api.doge.gov/savings/leases?per_page=1"}}
+
+> query doge payments filter=agency_name filter_value=NASA per_page=1
+{"source":"doge","endpoint":"payments","data":[{"payment_date":"05/12/2025","payment_amt":-151.88,"agency_name":"NASA","award_description":"21-EEJ21-0005  TOWARD ENVIRONMENTALLY AND SOCIALLY EQUITABLE STORMWATER MANAGEMENT FEES","fain":"80NSSC22K1670","recipient_justification":"This refund request is due to effort adjustments during the closeout review.","agency_lead_justification":"Refund to government","org_name":"TEXAS A&M UNIVERSITY CORPUS CHRISTI","generated_unique_award_id":"ASST_NON_80NSSC22K1670_8000"}],"meta":{"hasMore":true,"next":{"kind":"page","page":2},"totalCount":2,"totalPages":2,"verifyUrl":"https://api.doge.gov/payments?per_page=1&filter=agency_name&filter_value=NASA"}}
+
+> query doge statistics
+{"source":"doge","endpoint":"statistics","data":{"agency":[{"agency_name":"HHS-NATIONAL INSTITUTES OF HEALTH","count":65817},{"agency_name":"NASA","count":3265}],"request_date":[{"date":"04/30/2025","count":10919},{"date":"05/06/2025","count":10287}],"org_names":[{"org_name":"UNIVERSITY OF PITTSBURGH, THE","count":4965},{"org_name":"JOHNS HOPKINS UNIVERSITY","count":2399}]},"meta":{"hasMore":false,"verifyUrl":"https://api.doge.gov/payments/statistics"}}
+
+> format summary
+doge.statistics: 2 agencies, 2 dates, 2 organizations

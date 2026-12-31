@@ -59,7 +59,7 @@ export const listSourcesCommand: Command = {
   usage: 'list-sources',
   summary: 'list registered Data Sources in the Source Catalog',
   run: async (_args, world) => {
-    const catalog = buildCatalog(world.httpSource.sources());
+    const catalog = buildCatalog(world.sources());
     if (!catalog.ok) return err(formatQueryError(catalog.error));
 
     const summaries = listSources(catalog.value);
@@ -80,7 +80,7 @@ export const inspectEndpointCommand: Command = {
   run: async ([sourceRef, endpointName], world) => {
     if (sourceRef === undefined) return err(`usage: ${inspectEndpointCommand.usage}`);
 
-    const catalog = buildCatalog(world.httpSource.sources());
+    const catalog = buildCatalog(world.sources());
     if (!catalog.ok) return err(formatQueryError(catalog.error));
 
     const inspected = inspectEndpoint(catalog.value, sourceRef, endpointName);
@@ -113,7 +113,7 @@ export const queryCommand: Command = {
       return err(`usage: ${queryCommand.usage}`);
     }
 
-    const catalog = buildCatalog(world.httpSource.sources());
+    const catalog = buildCatalog(world.sources());
     if (!catalog.ok) return err(formatQueryError(catalog.error));
 
     const parsedParams = parseRawTokens(rawTokens);
@@ -123,7 +123,7 @@ export const queryCommand: Command = {
       catalog.value,
       { source: sourceRef, endpoint: endpointName, params: parsedParams.value },
       {
-        fetchHttp: world.httpSource.fetchHttp,
+        fetchHttp: world.fetchHttp,
         readEnv: world.httpSource.readEnv,
         now: world.clock.now,
         sleep: async (ms) => {
@@ -204,20 +204,20 @@ export const paginateCommand: Command = {
     let maxPages: number | undefined;
     if (rawMaxPages !== undefined) {
       const parsed = Number(rawMaxPages);
-      if (!/^-?\d+(?:\.\d+)?$/.test(rawMaxPages) || !Number.isSafeInteger(parsed) || parsed < 1) {
+      if (!/^-?\d+$/.test(rawMaxPages) || !Number.isSafeInteger(parsed) || parsed < 1) {
         return err(`validation: maxPages must be a positive integer (got "${rawMaxPages}")`);
       }
       maxPages = parsed;
     }
 
-    const catalog = buildCatalog(world.httpSource.sources());
+    const catalog = buildCatalog(world.sources());
     if (!catalog.ok) return err(formatQueryError(catalog.error));
 
     const parsedParams = parseRawTokens(paramTokens);
     if (!parsedParams.ok) return err(parsedParams.error);
 
     const ports = {
-      fetchHttp: world.httpSource.fetchHttp,
+      fetchHttp: world.fetchHttp,
       readEnv: world.httpSource.readEnv,
       now: world.clock.now,
       sleep: async (ms: number) => {
