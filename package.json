@@ -8,6 +8,7 @@
   },
   "scripts": {
     "harness": "node --disable-warning=ExperimentalWarning cli/main.ts",
+    "probe:doge": "node --disable-warning=ExperimentalWarning scripts/probe-doge.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
