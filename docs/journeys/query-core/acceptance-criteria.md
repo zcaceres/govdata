@@ -304,4 +304,22 @@ Scenario: Formatting a nested or non-tabular Query Result uses a dedicated struc
   Given an Endpoint whose response payload is nested or non-tabular and defines a dedicated structured renderer
   When a caller formats its Query Result as Markdown or summary text
   Then the dedicated structured renderer produces readable output without generic object stringification
+
+@QC-15 @D7 @D22
+Scenario: Preserving per-row provenance URLs in a Query Result
+  Given an Endpoint attaches an official verify_url to each returned record
+  When a caller executes a Query and formats the Query Result
+  Then each returned record preserves its verify_url across JSON, Markdown, and CSV output
+
+@QC-15 @D7 @D22
+Scenario: Attaching an optional query-level provenance URL to Query Result metadata
+  Given an Endpoint provides a verifiable upstream query URL for a Query Result
+  When a caller executes a Query against that Endpoint
+  Then the Query Result metadata includes that provenance URL alongside Page Info
+
+@QC-15 @D7 @D22
+Scenario: Omitting provenance URLs when an Endpoint has no verifiable upstream link
+  Given an Endpoint does not provide a verifiable upstream record or query URL
+  When a caller executes a Query against that Endpoint
+  Then the Query Result omits provenance URLs rather than fabricating a link
 ```

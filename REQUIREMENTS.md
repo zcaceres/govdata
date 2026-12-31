@@ -10,14 +10,16 @@ Each journey's user-visible behavior lives in its acceptance criteria, which ref
 
 - **query-core:** Library Consumers and callers discover registered Data Sources and Endpoints from the Source Catalog, validate Queries against a single schema, execute read-only HTTP fetches with bounded retries and normalized Page Info, and format canonical Query Results ([acceptance criteria](docs/journeys/query-core/acceptance-criteria.md)).
 - **doge:** Users and agents query cancelled grants, contracts, leases, payments, and payment statistics from the DOGE API with real-response contract fixtures and a live verification probe *(planned)*.
-- **unified-cli:** CLI Users and AI Agents discover and invoke any Data Source through one flag-only `govdata` CLI with three-level `--help`, `--help --json`, output formats, aliases, typo suggestions, and semantic exit codes *(planned)*.
-- **mcp-server:** AI Agents discover sources, inspect endpoints, and run bounded read-only queries through `govdata-mcp` progressive-discovery meta-tools with crash-safe errors and output truncation *(planned)*.
+- **unified-cli:** CLI Users and AI Agents discover and invoke any Data Source through one flag-only `govdata` CLI with three-level `--help`, `--help --json`, output formats, aliases, typo suggestions, actionable `nextStep` recovery hints, and semantic exit codes *(planned)*.
+- **mcp-server:** AI Agents discover sources, inspect endpoints, and run bounded read-only queries through `govdata-mcp` progressive-discovery meta-tools with crash-safe errors, actionable `nextStep` recovery hints, and output truncation *(planned)*.
+- **caching:** Shared disk caching for read-only upstream API responses across CLI, MCP, and library callers to cut redundant requests and preserve agency rate budgets *(planned)*.
 - **cpsc:** Users and agents query consumer product recalls and related penalty records from the CPSC SaferProducts API with structured recall formatting and live verification *(planned)*.
 - **federal-register:** Users and agents search Federal Register documents, agencies, public inspection items, and facets with bracket-syntax serialization, URL-length batching, and live verification *(planned)*.
 - **bls:** Users and agents query Bureau of Labor Statistics time series, surveys, and popular series with optional `BLS_API_KEY` v1/v2 limits, HTTP-200 error handling, and live verification *(planned)*.
 - **dol:** Users and agents discover and query Department of Labor v4 agency datasets using `DOL_API_KEY` header authentication, JSON filter objects, offset pagination, and live verification *(planned)*.
 - **naics:** Users, agents, and Maintainers refresh U.S. Census NAICS files into a local Reference Dataset and run hierarchical and full-text lookups through a portable lazy SQLite storage port *(planned)*.
 - **usaspending:** Users and agents query curated read-only federal spending, award, agency, and recipient endpoints from USAspending API v2 with nested POST filters, `hasNext` pagination, and live verification *(planned)*.
+- **wasm-sandbox:** Sandboxed WASM code-mode execution for safe local transformations, joins, and aggregations over fetched Query Results without host filesystem or network escape *(proposed)*.
 
 ## Sources
 
@@ -106,8 +108,10 @@ behavior rather than as a `D#`.
 ### Query execution, pagination, and formatting
 
 - Return one canonical Query Result envelope (`source`, `endpoint`, `data`, `meta`) across CLI, MCP, and library surfaces, supporting JSON, Markdown, CSV, and summary output via `format` (D7).
+- Attach provenance URLs where the upstream Data Source provides them—per-row `verify_url` for official filing or record permalinks plus optional query-level `verifyUrl` on Query Result metadata—omitting them rather than fabricating links when unavailable (D22).
 - Compute tabular Markdown and CSV headers from the union of keys across all rows, escape formatting characters, and provide dedicated structured renderers for nested or non-tabular responses (D7).
 - Expose normalized Page Info (`hasMore`, next continuation token/page/offset, and optional `totalCount` or `totalPages` only when reported by the upstream Data Source) along with bounded async `paginate` helpers in the library that refuse non-paginated Endpoints upfront (D5, D13, D21, I4).
+- Attach optional actionable `nextStep` recovery hints to normalized errors and empty-result responses so both CLI Users and AI Agents can recover without guessing (D24).
 
 ### Unified CLI contract
 
@@ -123,7 +127,7 @@ behavior rather than as a `D#`.
 ## Non-Functional Requirements
 
 - **Runtime and packaging:** Ship as a single TypeScript package targeting Node 22+ and Bun with static source registration so optional single-file binary compilation remains viable, and avoid Bun-only runtime locks for local Reference Dataset storage (D9, D14).
-- **Reliability and safety bounds:** Enforce a 30-second per-request HTTP timeout, up to 3 exponential-backoff retries on HTTP 429 and transient 5xx responses respecting `Retry-After`, a caller-overridable `.all()` pagination cap defaulting to 100 pages, and an MCP output-size truncation guardrail with narrow/paginate guidance (D8, D13, U1).
+- **Reliability and safety bounds:** Enforce a 30-second per-request HTTP timeout, up to 3 exponential-backoff retries on HTTP 429 and transient 5xx responses respecting `Retry-After`, a caller-overridable `.all()` pagination cap defaulting to 100 pages, shared disk caching for read-only upstream responses in the `caching` journey, and an MCP output-size truncation guardrail with narrow/paginate guidance (D8, D13, D23, U1, U5).
 - **Security and privacy:** Read API keys exclusively from environment variables, never write credentials to disk, and redact secrets from every error message, stdout/stderr stream, and log (D3, D8, I3).
 - **Process resilience:** Classify all failures into normalized error categories (`ValidationError`, `AuthenticationError`, `RateLimitError`, `UpstreamError`, `TransportError`) and ensure MCP tool invocations never crash the server process on errors (D8, I5).
 - **Verification and contract fidelity:** Keep all unit tests and harness scenarios fast, offline, and deterministic against in-memory mocks, while requiring every Data Source integration to capture real upstream responses before finalizing schemas, validate mocks against those schemas, and ship an opt-in live verification probe run during `/dd-verify` (D4, I6).
@@ -152,7 +156,7 @@ question is resolved.
 - **Standalone per-source CLI and MCP binaries:** Excluded to avoid duplicated boilerplate and behavioral drift across sources (D1); users access all sources through the unified CLI, MCP server, and library.
 - **Write/mutation endpoints and async bulk-export jobs:** Endpoints that trigger server-side jobs or mutate remote state (such as USAspending bulk-download generation) are excluded while the system stays strictly read-only (D3); they may be revisited as a separate operation model later.
 - **Interactive config-file writers and prompts:** Commands that create or edit local files such as `.env` (like legacy DOL setup) are excluded from the read-only, non-interactive interface (D3).
-- **Additional government datasets beyond the initial seven:** Candidate sources cataloged in `legacy/DATASETS.md` (such as SEC EDGAR, FRED, Treasury Fiscal Data, Congress.gov, Census Bureau APIs, EPA, FDA, FEMA, CFPB, FDIC, USPTO) are not scheduled yet until the clean foundation and initial seven sources are established (D10).
+- **Additional government datasets beyond the initial seven:** Candidate sources cataloged in `legacy/DATASETS.md` (such as SEC EDGAR, FRED, Treasury Fiscal Data, Congress.gov, Census Bureau APIs, EPA, FDA, FEMA, CFPB, FDIC, USPTO) are not scheduled yet until the clean foundation and initial seven sources are established (D10, U10).
 - **Dynamic third-party plugin loading:** Runtime plugin discovery from external packages or config files is excluded in favor of static source registration (D9).
 
 ## Decision Log
@@ -241,6 +245,18 @@ question is resolved.
 
 - **Decided (2026-12-30):** When a caller invokes `paginate` on an Endpoint that does not declare pagination support, refuse immediately with `ValidationError` before executing any upstream HTTP call. Refusing upfront prevents unnecessary upstream requests and avoids misclassifying non-array single-record responses as upstream errors.
 
+### D22. Optional provenance URLs (`verify_url`) for traceability
+
+- **Decided (2026-12-30):** Attach provenance URLs wherever an upstream Data Source provides a verifiable official link—per-row `verify_url` when an Endpoint returns records with official filing, release, or detail permalinks, and optional query-level `verifyUrl` on `Query Result` metadata (`meta`) when a verifiable read-only upstream query URL applies. Omit provenance URLs rather than fabricating broken or unauthenticated links when none exists.
+
+### D23. Shared disk caching for read-only upstream responses
+
+- **Decided (2026-12-30):** Provide a shared disk caching layer for read-only upstream API responses across CLI, MCP, and library callers in a dedicated `caching` journey. Sharing a local cache reduces redundant network calls and preserves agency rate budgets without introducing third-party proxy dependencies; cache key rules, TTLs, and invalidation will be settled when designing the `caching` journey.
+
+### D24. Actionable `nextStep` recovery hints on errors and empty results
+
+- **Decided (2026-12-30):** Support optional `nextStep` recovery hints on normalized `QueryError` objects and empty-result responses so CLI Users and AI Agents get concrete recovery guidance (such as inspecting an endpoint's schema, setting a missing credential environment variable, or widening/narrowing filters). Implement recovery hint generation and rendering across the `unified-cli` and `mcp-server` journeys (or a shared error-recovery capability) while keeping the core error contract consistent across surfaces.
+
 ## Undecided Questions
 
 | # | Question | Meanwhile |
@@ -249,6 +265,12 @@ question is resolved.
 | U2 | Which read-only endpoints should be included in the curated USAspending API v2 surface (legacy had 159 endpoints including 13 async downloads)? (For `usaspending` journey.) | Start with high-value read-only search, award detail, agency overview, and recipient lookup endpoints. |
 | U3 | Should DOL Open Data API v4 expose dynamic catalog-driven dataset queries, statically typed schemas for core agencies (OSHA, MSHA, WHD), or both? (For `dol` journey.) | Support anonymous `/datasets` catalog discovery plus curated typed schemas for core agencies. |
 | U4 | Which NAICS vintage years (`2022` only vs. `2022`/`2017`/`2012`) should be supported, and should built SQLite files be generated on demand rather than committed to git? (For `naics` journey.) | Default to 2022 NAICS generated on demand via `refresh reference dataset`. |
+| U5 | Should `govdata` add proactive client-side token-bucket rate limiting per Data Source in addition to reactive HTTP 429/5xx retries (`D17`)? | Rely on reactive bounded retries with `Retry-After` (`D17`). |
+| U6 | Should CLI and MCP auto-paginate internally up to a sane row cap by default, or keep single-page queries as the default with opt-in pagination (`D5`, `D13`)? | Keep single-page queries as the default and use explicit `paginate` capped at 100 pages (`D13`). |
+| U7 | Should `govdata` standardize cross-source date/unit normalization and semantic data-trap guards (such as quarterly vs. YTD disambiguation, restated filings, XBRL tag renames, and variable-code lookups) as a shared core contract or handle them per Data Source adapter? | Handle upstream data quirks per Data Source adapter and verify against live upstream responses (`D4`). |
+| U8 | Should `govdata-mcp` and `inspect endpoint` add keyword search across all Endpoints, a short MCP handshake guide, and run-verified example inputs in Endpoint descriptions (`D2`, `D6`)? | Use `list sources`, `inspect endpoint` (parameter schema and response fields), and `query` (`D2`, `D6`). |
+| U9 | Should the unified CLI (`D11`) support universal client-side `--fields` column projection and a global `--limit` flag across all Data Sources? | Support `--format json\|markdown\|csv\|summary` and endpoint-declared limit parameters (`D11`). |
+| U10 | Should v1 stay with the seven legacy sources (`D10`) or pivot/expand v1 toward flagship economic and legislative APIs (FRED, Census Bureau, SEC EDGAR, Congress.gov)? | Keep the initial seven sources in `D10` and leave FRED, Census APIs, SEC EDGAR, and Congress.gov under *Not Yet in Scope*. |
 
 ### Resolved questions
 
