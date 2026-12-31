@@ -139,6 +139,7 @@ export type Endpoint<TData = unknown> = {
   readonly responseFields: readonly string[];
   readonly pagination?: PaginationSpec;
   readonly formatters?: ResultFormatters;
+  readonly validateParams?: (params: ValidatedParams) => Result<void, string>;
   readonly buildRequest: (params: ValidatedParams, credential?: string) => HttpRequest;
   readonly parseResponse: (json: unknown, context?: ResponseContext) => Result<ParsedEndpointResponse<TData>, string>;
 };
@@ -150,6 +151,7 @@ export type EndpointDefinition<TResponse, TData> = {
   readonly responseFields: readonly string[];
   readonly pagination?: PaginationSpec;
   readonly formatters?: ResultFormatters;
+  readonly validateParams?: (params: ValidatedParams) => Result<void, string>;
   readonly buildRequest: (params: ValidatedParams, credential?: string) => HttpRequest;
   readonly responseSchema: z.ZodType<TResponse>;
   readonly extractResult: (parsed: TResponse, context?: ResponseContext) => ParsedEndpointResponse<TData>;
@@ -165,6 +167,7 @@ export const defineEndpoint = <TResponse, TData>(
   responseFields: definition.responseFields,
   ...(definition.pagination !== undefined ? { pagination: definition.pagination } : {}),
   ...(definition.formatters !== undefined ? { formatters: definition.formatters } : {}),
+  ...(definition.validateParams !== undefined ? { validateParams: definition.validateParams } : {}),
   buildRequest: definition.buildRequest,
   parseResponse: (json: unknown, context?: ResponseContext): Result<ParsedEndpointResponse<TData>, string> => {
     const parsed = definition.responseSchema.safeParse(json);

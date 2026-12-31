@@ -9,7 +9,7 @@ the system; git commit history tracks how rules changed (`git log --grep D7`). N
 Each journey's user-visible behavior lives in its acceptance criteria, which reference the rules below:
 
 - **query-core:** Library Consumers and callers discover registered Data Sources and Endpoints from the Source Catalog, validate Queries against a single schema, execute read-only HTTP fetches with bounded retries and normalized Page Info, and format canonical Query Results ([acceptance criteria](docs/journeys/query-core/acceptance-criteria.md)).
-- **doge:** Users and agents query cancelled grants, contracts, leases, payments, and payment statistics from the DOGE API with real-response contract fixtures and a live verification probe *(planned)*.
+- **doge:** Users and agents query cancelled grants, contracts, leases, payments, and payment statistics from the DOGE API with real-response contract fixtures and a live verification probe ([acceptance criteria](docs/journeys/doge/acceptance-criteria.md)).
 - **unified-cli:** CLI Users and AI Agents discover and invoke any Data Source through one flag-only `govdata` CLI with three-level `--help`, `--help --json`, output formats, aliases, typo suggestions, actionable `nextStep` recovery hints, and semantic exit codes *(planned)*.
 - **mcp-server:** AI Agents discover sources, inspect endpoints, and run bounded read-only queries through `govdata-mcp` progressive-discovery meta-tools with crash-safe errors, actionable `nextStep` recovery hints, and output truncation *(planned)*.
 - **caching:** Shared disk caching for read-only upstream API responses across CLI, MCP, and library callers to cut redundant requests and preserve agency rate budgets *(planned)*.
@@ -256,6 +256,22 @@ question is resolved.
 ### D24. Actionable `nextStep` recovery hints on errors and empty results
 
 - **Decided (2026-12-30):** Support optional `nextStep` recovery hints on normalized `QueryError` objects and empty-result responses so CLI Users and AI Agents get concrete recovery guidance (such as inspecting an endpoint's schema, setting a missing credential environment variable, or widening/narrowing filters). Implement recovery hint generation and rendering across the `unified-cli` and `mcp-server` journeys (or a shared error-recovery capability) while keeping the core error contract consistent across surfaces.
+
+### D25. DOGE API endpoint surface and paired payment filter validation
+
+- **Decided (2026-12-31):** Register `doge` (with no aliases) as an unauthenticated Data Source exposing five read-only endpoints—`grants` (`/savings/grants`), `contracts` (`/savings/contracts`), `leases` (`/savings/leases`), `payments` (`/payments`), and `statistics` (`/payments/statistics`)—enforcing live OpenAPI parameter bounds (`page` integer `>= 1`, `per_page` integer `1`–`500`, and `payments.filter` in `agency_name`, `date`, or `org_name`). Reject unmatched `filter` or `filter_value` parameters and whitespace-only `filter_value` values locally with `ValidationError` so partial or blank filters are never sent to the upstream API.
+
+### D26. Defensive record-field nullability for DOGE beta responses
+
+- **Decided (2026-12-30):** Validate DOGE response envelopes strictly (`success: true`, expected result arrays or statistics sections, and numeric `meta` totals on paginated endpoints) so structural drift fails loudly with `UpstreamError` (`D18`). Allow `null` defensively on individual data-record fields so dirty records from the beta API do not break entire pages.
+
+### D27. DOGE provenance URL mapping
+
+- **Decided (2026-12-30):** Attach the public DOGE GET request URL as `meta.verifyUrl` on every DOGE `Query Result` (`D22`). Keep original upstream fields (`link`, `fpds_link`) intact and attach optional per-row `verify_url` alongside them only when `grants.link` or `contracts.fpds_link` is a non-empty, valid HTTP(S) URL; omit per-row `verify_url` on `leases`, `payments`, `statistics`, and rows whose upstream link is null, empty, or invalid rather than fabricating links.
+
+### D28. Structured formatting for DOGE payment statistics
+
+- **Decided (2026-12-30):** Format `doge.statistics` using a dedicated structured renderer (`D7`) that produces three headed Markdown tables (`Agencies`, `Request Dates`, and `Organizations`), flat `category,name,count` rows in CSV, and `doge.statistics: <n> agencies, <m> dates, <k> organizations` in summary text.
 
 ## Undecided Questions
 
