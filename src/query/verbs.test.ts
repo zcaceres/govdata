@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { DataSourceName, EndpointName } from '../shared/types.ts';
+import { DataSourceName, EndpointName, err, ok } from '../shared/types.ts';
 import { mapTransportFailure } from './executor.ts';
 import { type DataSource, defineEndpoint } from './nouns.ts';
 import {
@@ -1124,5 +1124,70 @@ describe('provenance URLs in completeQuery (QC-15, D7, D22, I3)', () => {
         'Failed fetching https://agency.gov/filings?api_key=***',
       );
     }
+  });
+});
+
+describe('cross-parameter Endpoint.validateParams in prepareQuery (D6, D25)', () => {
+  it('runs cross-parameter validation before credential checks or request building and refuses invalid pairs locally', () => {
+    let buildRequestCalled = false;
+    let readEnvCalled = false;
+    const source: DataSource = {
+      name: DataSourceName('paired-agency'),
+      aliases: [],
+      auth: { kind: 'required', envVar: 'PAIRED_KEY' },
+      endpoints: [
+        defineEndpoint({
+          name: EndpointName('items'),
+          description: 'Items with paired filter parameters',
+          params: {
+            filter: { kind: 'enum', required: false, values: ['agency', 'date'], description: 'Filter field' },
+            filter_value: { kind: 'string', required: false, description: 'Filter value' },
+          },
+          responseFields: ['id'],
+          validateParams: (params) => {
+            if (params.filter !== undefined && params.filter_value === undefined) {
+              return err('parameter "filter_value" is required when "filter" is provided');
+            }
+            if (params.filter_value !== undefined && params.filter === undefined) {
+              return err('parameter "filter" is required when "filter_value" is provided');
+            }
+            return ok(undefined);
+          },
+          buildRequest: () => {
+            buildRequestCalled = true;
+            return { method: 'GET', url: 'https://paired.gov/items' };
+          },
+          responseSchema: z.object({ items: z.array(z.object({ id: z.string() })) }),
+          extractResult: (parsed) => ({ data: parsed.items, meta: { hasMore: false } }),
+        }),
+      ],
+    };
+
+    const built = buildCatalog([source]);
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+
+    const missingValue = prepareQuery(
+      built.value,
+      { source: 'paired-agency', endpoint: 'items', params: { filter: 'agency' } },
+      () => {
+        readEnvCalled = true;
+        return undefined;
+      },
+    );
+    expect(missingValue).toEqual({
+      ok: false,
+      error: { kind: 'validation', message: 'parameter "filter_value" is required when "filter" is provided' },
+    });
+    expect(readEnvCalled).toBe(false);
+    expect(buildRequestCalled).toBe(false);
+
+    const validPair = prepareQuery(
+      built.value,
+      { source: 'paired-agency', endpoint: 'items', params: { filter: 'agency', filter_value: 'NASA' } },
+      () => 'secret-token',
+    );
+    expect(validPair.ok).toBe(true);
+    expect(buildRequestCalled).toBe(true);
   });
 });

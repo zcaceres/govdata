@@ -59,6 +59,7 @@ const describeParam = (name: string, spec: ParamSpec): ParamDescriptor => {
 };
 
 const STRICT_NUMBER_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
+const STRICT_INTEGER_RE = /^[+-]?\d+$/;
 
 const parseParamValue = (
   name: string,
@@ -84,6 +85,9 @@ const parseParamValue = (
         if (!STRICT_NUMBER_RE.test(trimmed)) {
           return validationError(`parameter "${name}" must be a finite number (got "${raw}")`);
         }
+        if (spec.integer && !STRICT_INTEGER_RE.test(trimmed)) {
+          return validationError(`parameter "${name}" must be an integer (got "${raw}")`);
+        }
         num = Number(trimmed);
       } else if (typeof raw === 'number') {
         num = raw;
@@ -93,7 +97,7 @@ const parseParamValue = (
       if (!Number.isFinite(num)) {
         return validationError(`parameter "${name}" must be a finite number (got "${String(raw)}")`);
       }
-      if (spec.integer && !Number.isInteger(num)) {
+      if (spec.integer && !Number.isSafeInteger(num)) {
         return validationError(`parameter "${name}" must be an integer (got "${String(raw)}")`);
       }
       if (spec.min !== undefined && num < spec.min) {
@@ -412,6 +416,13 @@ export const prepareQuery = (
       writable: true,
       configurable: true,
     });
+  }
+
+  if (endpoint.validateParams !== undefined) {
+    const crossCheck = endpoint.validateParams(validated);
+    if (!crossCheck.ok) {
+      return validationError(crossCheck.error);
+    }
   }
 
   let credential: string | undefined;
