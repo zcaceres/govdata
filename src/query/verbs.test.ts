@@ -10,6 +10,8 @@ import {
   inspectEndpoint,
   planRetry,
   prepareQuery,
+  redactSecrets,
+  stripContinuation,
   validateMaxPages,
 } from './verbs.ts';
 
@@ -948,5 +950,179 @@ describe('validateMaxPages and advancePagination (QC-11, QC-12, D5, D13, D16, I4
       ok: false,
       error: { kind: 'upstream', message: 'empty pagination cursor returned by "paged-agency.by_cursor"' },
     });
+  });
+
+  it('preserves meta.verifyUrl across stripContinuation while clearing continuation cursor (QC-15, D5, D22)', () => {
+    expect(
+      stripContinuation({
+        hasMore: true,
+        next: { kind: 'page', page: 2 },
+        totalCount: 10,
+        totalPages: 5,
+        truncated: true,
+        verifyUrl: 'https://agency.gov/filings?page=1',
+      }),
+    ).toEqual({
+      hasMore: false,
+      totalCount: 10,
+      totalPages: 5,
+      verifyUrl: 'https://agency.gov/filings?page=1',
+    });
+
+    expect(stripContinuation({ hasMore: true, next: { kind: 'offset', offset: 10 } })).toEqual({
+      hasMore: false,
+    });
+  });
+});
+
+describe('provenance URLs in completeQuery (QC-15, D7, D22, I3)', () => {
+  const buildProvenanceCatalog = (
+    verifyUrlFactory: (requestUrl: string | undefined) => string | undefined,
+    auth: DataSource['auth'] = { kind: 'none' },
+  ) => {
+    const source: DataSource = {
+      name: DataSourceName('prov-agency'),
+      aliases: [],
+      auth,
+      endpoints: [
+        defineEndpoint({
+          name: EndpointName('filings'),
+          description: 'Filings with optional provenance',
+          params: {},
+          responseFields: ['id', 'verify_url'],
+          buildRequest: (_params, credential) => ({
+            method: 'GET',
+            url:
+              credential !== undefined
+                ? `https://prov.gov/filings?api_key=${encodeURIComponent(credential)}`
+                : 'https://prov.gov/filings',
+          }),
+          responseSchema: z.object({
+            items: z.array(z.object({ id: z.string(), verify_url: z.string().optional() })),
+          }),
+          extractResult: (parsed, context) => {
+            const verifyUrl = verifyUrlFactory(context?.requestUrl);
+            return {
+              data: parsed.items,
+              meta: {
+                hasMore: false,
+                ...(verifyUrl !== undefined ? { verifyUrl } : {}),
+              },
+            };
+          },
+        }),
+      ],
+    };
+    const built = buildCatalog([source]);
+    if (!built.ok) throw new Error(built.error.message);
+    return built.value;
+  };
+
+  it('passes requestUrl to extractResult and preserves valid http/https verifyUrl while trimming whitespace', () => {
+    const catalog = buildProvenanceCatalog((requestUrl) =>
+      requestUrl !== undefined ? `  ${requestUrl}  ` : undefined,
+    );
+    const prepared = prepareQuery(catalog, { source: 'prov-agency', endpoint: 'filings', params: {} });
+    if (!prepared.ok) throw new Error(prepared.error.message);
+
+    const completed = completeQuery(prepared.value, {
+      status: 200,
+      body: JSON.stringify({ items: [{ id: '1', verify_url: 'https://prov.gov/filings/1' }] }),
+    });
+    expect(completed).toEqual({
+      ok: true,
+      value: {
+        source: DataSourceName('prov-agency'),
+        endpoint: EndpointName('filings'),
+        data: [{ id: '1', verify_url: 'https://prov.gov/filings/1' }],
+        meta: { hasMore: false, verifyUrl: 'https://prov.gov/filings' },
+      },
+    });
+  });
+
+  it('omits blank, malformed, non-HTTP(S), or secret-bearing verifyUrl values rather than emitting unsafe links (D22, I3)', () => {
+    for (const invalidUrl of [
+      '',
+      '   ',
+      'not-a-url',
+      'javascript:alert(1)',
+      'file:///etc/passwd',
+      'ftp://prov.gov/f',
+      'https://user:pass@prov.gov/filings',
+      'https://apikey@prov.gov/filings',
+      'https://prov.gov/filings\nfoo',
+      'https://prov.gov/filings\rbar',
+      'https://prov.gov/filings\tbaz',
+    ]) {
+      const catalog = buildProvenanceCatalog(() => invalidUrl);
+      const prepared = prepareQuery(catalog, { source: 'prov-agency', endpoint: 'filings', params: {} });
+      if (!prepared.ok) throw new Error(prepared.error.message);
+      const completed = completeQuery(prepared.value, {
+        status: 200,
+        body: JSON.stringify({ items: [{ id: '1' }] }),
+      });
+      expect(completed.ok).toBe(true);
+      if (completed.ok) {
+        expect(completed.value.meta).toEqual({ hasMore: false });
+        expect('verifyUrl' in completed.value.meta).toBe(false);
+      }
+    }
+
+    const secretCases: readonly { readonly env: string; readonly candidateUrl: string }[] = [
+      { env: '  top+secret=99  ', candidateUrl: 'https://prov.gov/filings?api_key=top%2Bsecret%3D99' },
+      { env: 'my secret token', candidateUrl: 'https://prov.gov/filings?api_key=my+secret+token' },
+      { env: 'sec/1', candidateUrl: 'https://prov.gov/filings?k=sec%2f1' },
+      { env: 'sec/1', candidateUrl: 'https://prov.gov/filings?k=sec%252F1' },
+      { env: 'sec/1', candidateUrl: 'https://prov.gov/filings?k=sec%252f1' },
+      { env: 'secret123', candidateUrl: 'https://prov.gov/filings?k=sec\tret123' },
+      { env: 'secret123', candidateUrl: 'https://agency.gov/filings/%73ecret123?note=100%' },
+      { env: 'secret123', candidateUrl: 'https://agency.gov/filings?note=100%#%73ecret123' },
+      { env: 'secret123', candidateUrl: 'https://agency.gov/filings/100%%73ecret123' },
+      { env: 'secret123', candidateUrl: 'https://agency.gov/filings?k=100%%2573ecret123' },
+      { env: 'secret123', candidateUrl: 'https://agency.gov/filings/%FF%73ecret123' },
+    ];
+    for (const { env, candidateUrl } of secretCases) {
+      const secretCatalog = buildProvenanceCatalog(() => candidateUrl, {
+        kind: 'required',
+        envVar: 'PROV_API_KEY',
+      });
+      const preparedSecret = prepareQuery(
+        secretCatalog,
+        { source: 'prov-agency', endpoint: 'filings', params: {} },
+        () => env,
+      );
+      if (!preparedSecret.ok) throw new Error(preparedSecret.error.message);
+
+      const completedSecret = completeQuery(preparedSecret.value, {
+        status: 200,
+        body: JSON.stringify({ items: [{ id: '1' }] }),
+      });
+      expect(completedSecret.ok).toBe(true);
+      if (completedSecret.ok) {
+        expect(completedSecret.value.meta).toEqual({ hasMore: false });
+        expect('verifyUrl' in completedSecret.value.meta).toBe(false);
+      }
+    }
+  });
+
+  it('redacts URLSearchParams plus-encoded, encodeURI, lowercase percent-encoded, and multi-encoded secrets in error messages (QC-7, D8, I3)', () => {
+    expect(redactSecrets('Failed fetching https://agency.gov/api?api_key=my+secret+token', ['my secret token'])).toBe(
+      'Failed fetching https://agency.gov/api?api_key=***',
+    );
+    expect(
+      redactSecrets(`Failed fetching ${new URL('https://agency.gov/filings?k=my secret/key').href}`, ['my secret/key']),
+    ).toBe('Failed fetching https://agency.gov/filings?k=***');
+    expect(
+      redactSecrets('Failed key=sec%2f1 and double=sec%252f1 and upper=sec%252F1 and triple=sec%25252f1', ['sec/1']),
+    ).toBe('Failed key=*** and double=*** and upper=*** and triple=***');
+  });
+
+  it('redacts WHATWG URL.href query-serialized secrets containing single quotes, percent signs, spaces, and slashes (QC-7, D8, I3)', () => {
+    for (const secret of ['sec %1', "my secret'key", "sec/1'2", "my secret#frag'1"]) {
+      const href = new URL(`https://agency.gov/filings?api_key=${secret}`).href;
+      expect(redactSecrets(`Failed fetching ${href}`, [secret])).toBe(
+        'Failed fetching https://agency.gov/filings?api_key=***',
+      );
+    }
   });
 });

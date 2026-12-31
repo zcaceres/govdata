@@ -489,4 +489,131 @@ describe('paginatePages and collectPages (QC-11, QC-12, D5, D13, D16, I4)', () =
       },
     });
   });
+
+  it('preserves meta.verifyUrl across collectPages, truncation, empty trailing pages, and lazy paginatePages (QC-15, D5, D22)', async () => {
+    const provPagedSource: DataSource = {
+      name: DataSourceName('prov-paged'),
+      aliases: [],
+      auth: { kind: 'none' },
+      endpoints: [
+        defineEndpoint({
+          name: EndpointName('filings'),
+          description: 'Paginated filings with query-level provenance URL',
+          params: {
+            page: { kind: 'number', required: false, integer: true, min: 1, description: 'Page' },
+          },
+          responseFields: ['id'],
+          pagination: { kind: 'page', pageParam: 'page' },
+          buildRequest: (params) => {
+            const page = typeof params.page === 'number' ? params.page : 1;
+            return { method: 'GET', url: `https://agency.gov/filings?page=${page}` };
+          },
+          responseSchema: z.object({
+            items: z.array(z.object({ id: z.string() })),
+            page: z.number().int().min(1),
+            has_next: z.boolean(),
+          }),
+          extractResult: (parsed, context) => ({
+            data: parsed.items,
+            meta: {
+              hasMore: parsed.has_next,
+              ...(parsed.has_next ? { next: { kind: 'page' as const, page: parsed.page + 1 } } : {}),
+              ...(context?.requestUrl !== undefined ? { verifyUrl: context.requestUrl } : {}),
+            },
+          }),
+        }),
+      ],
+    };
+    const built = buildCatalog([provPagedSource]);
+    if (!built.ok) throw new Error(built.error.message);
+
+    const threePageFetch = async (req: { readonly url: string }) => {
+      const page = Number(new URL(req.url).searchParams.get('page') ?? '1');
+      if (page <= 3) {
+        return ok({
+          status: 200,
+          body: JSON.stringify({ items: [{ id: `f-${page}` }], page, has_next: page < 3 }),
+        });
+      }
+      return ok({ status: 200, body: JSON.stringify({ items: [], page, has_next: false }) });
+    };
+
+    // Multi-page collectPages preserves final page verifyUrl
+    const collected = await collectPages(
+      built.value,
+      { source: 'prov-paged', endpoint: 'filings', params: {} },
+      { fetchHttp: threePageFetch },
+    );
+    expect(collected).toEqual({
+      ok: true,
+      value: {
+        source: DataSourceName('prov-paged'),
+        endpoint: EndpointName('filings'),
+        data: [{ id: 'f-1' }, { id: 'f-2' }, { id: 'f-3' }],
+        meta: { hasMore: false, verifyUrl: 'https://agency.gov/filings?page=3' },
+      },
+    });
+
+    // Truncated collectPages preserves page cap verifyUrl alongside truncated and next
+    const truncated = await collectPages(
+      built.value,
+      { source: 'prov-paged', endpoint: 'filings', params: {} },
+      { fetchHttp: threePageFetch },
+      { maxPages: 2 },
+    );
+    expect(truncated).toEqual({
+      ok: true,
+      value: {
+        source: DataSourceName('prov-paged'),
+        endpoint: EndpointName('filings'),
+        data: [{ id: 'f-1' }, { id: 'f-2' }],
+        meta: {
+          hasMore: true,
+          next: { kind: 'page', page: 3 },
+          truncated: true,
+          verifyUrl: 'https://agency.gov/filings?page=2',
+        },
+      },
+    });
+
+    // Empty trailing page preserves last non-empty page verifyUrl
+    const trailingEmpty = await collectPages(
+      built.value,
+      { source: 'prov-paged', endpoint: 'filings', params: {} },
+      {
+        fetchHttp: async (req) => {
+          const page = Number(new URL(req.url).searchParams.get('page') ?? '1');
+          if (page === 1) {
+            return ok({ status: 200, body: JSON.stringify({ items: [{ id: 'f-1' }], page: 1, has_next: true }) });
+          }
+          return ok({ status: 200, body: JSON.stringify({ items: [], page: 2, has_next: false }) });
+        },
+      },
+    );
+    expect(trailingEmpty).toEqual({
+      ok: true,
+      value: {
+        source: DataSourceName('prov-paged'),
+        endpoint: EndpointName('filings'),
+        data: [{ id: 'f-1' }],
+        meta: { hasMore: false, verifyUrl: 'https://agency.gov/filings?page=1' },
+      },
+    });
+
+    // Lazy paginatePages preserves each page's own verifyUrl
+    const pageUrls: (string | undefined)[] = [];
+    for await (const page of paginatePages(
+      built.value,
+      { source: 'prov-paged', endpoint: 'filings', params: {} },
+      { fetchHttp: threePageFetch },
+    )) {
+      expect(page.ok).toBe(true);
+      if (page.ok) pageUrls.push(page.value.meta.verifyUrl);
+    }
+    expect(pageUrls).toEqual([
+      'https://agency.gov/filings?page=1',
+      'https://agency.gov/filings?page=2',
+      'https://agency.gov/filings?page=3',
+    ]);
+  });
 });

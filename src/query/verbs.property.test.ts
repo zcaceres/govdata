@@ -312,10 +312,11 @@ describe('query-core invariants (property tests)', () => {
 
     await fc.assert(
       fc.property(
-        fc.stringMatching(/^[A-Za-z0-9_+=/&%-]{6,24}$/).filter((s) => !s.includes('*')),
+        fc.stringMatching(/^[A-Za-z0-9_+=/&%' -]{6,24}$/).filter((s) => s.trim().length >= 6 && !s.includes('*')),
         fc.constantFrom('', ' ', '\t', '\n'),
         fc.constantFrom('', ' ', '\t', '\n'),
-        (coreSecret, leadWs, trailWs) => {
+        (coreSecretRaw, leadWs, trailWs) => {
+          const coreSecret = coreSecretRaw.trim();
           const rawSecret = `${leadWs}${coreSecret}${trailWs}`;
           const prepared = prepareQuery(
             built.value,
@@ -326,12 +327,37 @@ describe('query-core invariants (property tests)', () => {
           if (!prepared.ok) return;
 
           const encodedCore = encodeURIComponent(coreSecret);
+          const uriEncodedCore = encodeURI(coreSecret);
+          const urlQueryHref = new URL(`https://agency.gov/filings?api_key=${coreSecret}`).href.slice(
+            'https://agency.gov/filings?api_key='.length,
+          );
+          const lowerEncodedCore = encodedCore.replace(/%[0-9A-F]{2}/g, (m) => m.toLowerCase());
+          const formEncodedCore = new URLSearchParams({ k: coreSecret }).toString().slice(2);
+          const doubleEncodedCore = encodeURIComponent(encodedCore);
+          const tripleEncodedCore = encodeURIComponent(encodeURIComponent(lowerEncodedCore));
           const encodedRaw = encodeURIComponent(rawSecret);
-          const leakedBody = `token=${coreSecret} raw=${rawSecret} encoded=${encodedCore} rawEncoded=${encodedRaw}`;
+          const leakedBody = [
+            `token=${coreSecret}`,
+            `raw=${rawSecret}`,
+            `uri=${uriEncodedCore}`,
+            `urlHref=${urlQueryHref}`,
+            `encoded=${encodedCore}`,
+            `lower=${lowerEncodedCore}`,
+            `form=${formEncodedCore}`,
+            `double=${doubleEncodedCore}`,
+            `triple=${tripleEncodedCore}`,
+            `rawEncoded=${encodedRaw}`,
+          ].join(' ');
 
           const assertRedacted = (message: string): void => {
             expect(message).not.toContain(coreSecret);
+            expect(message).not.toContain(uriEncodedCore);
+            expect(message).not.toContain(urlQueryHref);
             expect(message).not.toContain(encodedCore);
+            expect(message).not.toContain(lowerEncodedCore);
+            expect(message).not.toContain(formEncodedCore);
+            expect(message).not.toContain(doubleEncodedCore);
+            expect(message).not.toContain(tripleEncodedCore);
             expect(message).not.toContain(rawSecret);
             expect(message).not.toContain(encodedRaw);
           };
@@ -728,6 +754,118 @@ describe('query-core invariants (property tests)', () => {
           } else {
             expect(collected.value.meta.totalCount).toBe(totalItems);
             expect(collected.value.meta.totalPages).toBe(totalPages);
+          }
+        },
+      ),
+      { numRuns: 100 },
+    );
+  });
+
+  it('D22, I3: completeQuery never emits a non-HTTP(S), malformed, control-char, credential-bearing, or secret-bearing verifyUrl', async () => {
+    await fc.assert(
+      fc.property(
+        fc.stringMatching(/^[A-Za-z0-9_+=/& -]{6,20}$/).filter((s) => s.trim().length >= 6 && !s.includes('*')),
+        fc.constantFrom('', ' ', '\n'),
+        fc.oneof(
+          fc.constant('https://agency.gov/query?page=1'),
+          fc.constant('http://agency.gov/record/42'),
+          fc.constant('javascript:alert(1)'),
+          fc.constant('file:///etc/passwd'),
+          fc.constant('not a valid url'),
+          fc.constant('   '),
+          fc.constant('https://user:pass@agency.gov/query'),
+          fc.constant('https://apikey@agency.gov/query'),
+          fc.constant('https://agency.gov/query\nline2'),
+          fc.constant('LEAK_RAW'),
+          fc.constant('LEAK_ENCODED'),
+          fc.constant('LEAK_FORM'),
+          fc.constant('LEAK_LOWER'),
+          fc.constant('LEAK_DOUBLE'),
+          fc.constant('LEAK_TAB_SPLIT'),
+          fc.constant('LEAK_BARE_PERCENT'),
+        ),
+        (coreSecretRaw, pad, candidateKind) => {
+          const coreSecret = coreSecretRaw.trim();
+          const rawSecret = `${pad}${coreSecret}${pad}`;
+          const encoded = encodeURIComponent(coreSecret);
+          const formEncoded = new URLSearchParams({ key: coreSecret }).toString().slice(4);
+          const lowerEncoded = encoded.replace(/%[0-9A-F]{2}/g, (m) => m.toLowerCase());
+          const doubleEncoded = encodeURIComponent(encoded);
+          const tabSplit = `${coreSecret.slice(0, 3)}\t${coreSecret.slice(3)}`;
+          const firstHex = `%${coreSecret.charCodeAt(0).toString(16).padStart(2, '0')}`;
+          const barePercentPath = `https://agency.gov/filings/${firstHex}${coreSecret.slice(1)}?note=100%`;
+
+          let candidateUrl: string = candidateKind;
+          if (candidateKind === 'LEAK_RAW') candidateUrl = `https://agency.gov/data?key=${coreSecret}`;
+          else if (candidateKind === 'LEAK_ENCODED') candidateUrl = `https://agency.gov/data?key=${encoded}`;
+          else if (candidateKind === 'LEAK_FORM') candidateUrl = `https://agency.gov/data?key=${formEncoded}`;
+          else if (candidateKind === 'LEAK_LOWER') candidateUrl = `https://agency.gov/data?key=${lowerEncoded}`;
+          else if (candidateKind === 'LEAK_DOUBLE') candidateUrl = `https://agency.gov/data?key=${doubleEncoded}`;
+          else if (candidateKind === 'LEAK_TAB_SPLIT') candidateUrl = `https://agency.gov/data?key=${tabSplit}`;
+          else if (candidateKind === 'LEAK_BARE_PERCENT') candidateUrl = barePercentPath;
+
+          const source: DataSource = {
+            name: DataSourceName('prov-prop'),
+            aliases: [],
+            auth: { kind: 'required', envVar: 'PROP_SECRET' },
+            endpoints: [
+              defineEndpoint({
+                name: EndpointName('items'),
+                description: 'Provenance property endpoint',
+                params: {},
+                responseFields: ['id'],
+                buildRequest: () => ({ method: 'GET', url: 'https://agency.gov/items' }),
+                responseSchema: z.object({ items: z.array(z.object({ id: z.string() })) }),
+                extractResult: (parsed) => ({
+                  data: parsed.items,
+                  meta: { hasMore: false, verifyUrl: candidateUrl },
+                }),
+              }),
+            ],
+          };
+          const built = buildCatalog([source]);
+          if (!built.ok) throw new Error(built.error.message);
+
+          const prepared = prepareQuery(
+            built.value,
+            { source: 'prov-prop', endpoint: 'items', params: {} },
+            () => rawSecret,
+          );
+          if (!prepared.ok) throw new Error(prepared.error.message);
+
+          const completed = completeQuery(prepared.value, {
+            status: 200,
+            body: JSON.stringify({ items: [{ id: '1' }] }),
+          });
+          expect(completed.ok).toBe(true);
+          if (!completed.ok) return;
+
+          const emitted = completed.value.meta.verifyUrl;
+          if (emitted !== undefined) {
+            const parsedUrl = new URL(emitted);
+            expect(parsedUrl.protocol === 'http:' || parsedUrl.protocol === 'https:').toBe(true);
+            expect(parsedUrl.username).toBe('');
+            expect(parsedUrl.password).toBe('');
+            const hasControl = [...emitted].some((ch) => {
+              const code = ch.charCodeAt(0);
+              return code <= 0x1f || code === 0x7f;
+            });
+            expect(hasControl).toBe(false);
+            expect(emitted).not.toContain(coreSecret);
+            expect(emitted).not.toContain(encoded);
+            expect(emitted).not.toContain(formEncoded);
+            expect(emitted).not.toContain(lowerEncoded);
+            expect(emitted).not.toContain(doubleEncoded);
+            expect(emitted).not.toContain(rawSecret);
+            expect(emitted).not.toContain(encodeURIComponent(rawSecret));
+          } else {
+            expect('verifyUrl' in completed.value.meta).toBe(false);
+          }
+
+          if (candidateKind === 'https://agency.gov/query?page=1' || candidateKind === 'http://agency.gov/record/42') {
+            expect(emitted).toBe(candidateKind);
+          } else {
+            expect(emitted).toBeUndefined();
           }
         },
       ),

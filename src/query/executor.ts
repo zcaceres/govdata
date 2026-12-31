@@ -2,12 +2,12 @@ import { err, ok, type Result } from '../shared/types.ts';
 import {
   DEFAULT_TIMEOUT_MS,
   MAX_RETRIES,
-  type PageInfo,
   type PaginateOptions,
   type Query,
   type QueryError,
   type QueryRequest,
   type QueryResult,
+  type QueryResultMeta,
   type RawParamValue,
   type SourceCatalog,
 } from './nouns.ts';
@@ -215,7 +215,7 @@ export const collectPages = async (
   let lastEndpoint = catalog.byIdentifier
     .get(request.source)
     ?.endpoints.find((ep) => ep.name === request.endpoint)?.name;
-  let lastMeta: PageInfo = { hasMore: false };
+  let lastMeta: QueryResultMeta = { hasMore: false };
 
   while (true) {
     const page = await executeQuery(catalog, { ...request, params: currentParams }, ports);

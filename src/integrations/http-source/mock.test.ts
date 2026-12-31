@@ -207,4 +207,57 @@ describe('http-source mock', () => {
       'report-agency.nested_profile: CPSC (12 recalls, 2 hazards)',
     );
   });
+
+  it('serves report-agency.filings with per-row verify_url and meta.verifyUrl and omits both when include_urls=false (QC-15, D22)', async () => {
+    const httpSource = createHttpSourceMock();
+    const catalog = buildCatalog(httpSource.sources());
+    if (!catalog.ok) return;
+
+    const withUrls = await executeQuery(
+      catalog.value,
+      { source: 'ra', endpoint: 'filings', params: {} },
+      { fetchHttp: httpSource.fetchHttp },
+    );
+    expect(withUrls).toEqual({
+      ok: true,
+      value: {
+        source: DataSourceName('report-agency'),
+        endpoint: EndpointName('filings'),
+        data: [
+          { id: 'f-1', title: 'Water Quality Notice', verify_url: 'https://report-agency.mock.gov/filings/f-1' },
+          {
+            id: 'f-2',
+            title: 'Air & Emissions, West',
+            verify_url: 'https://report-agency.mock.gov/filings/f-2?rev=2&fmt=html',
+          },
+        ],
+        meta: {
+          hasMore: false,
+          totalCount: 2,
+          verifyUrl: 'https://report-agency.mock.gov/filings',
+        },
+      },
+    });
+
+    const withoutUrls = await executeQuery(
+      catalog.value,
+      { source: 'ra', endpoint: 'filings', params: { include_urls: 'false' } },
+      { fetchHttp: httpSource.fetchHttp },
+    );
+    expect(withoutUrls).toEqual({
+      ok: true,
+      value: {
+        source: DataSourceName('report-agency'),
+        endpoint: EndpointName('filings'),
+        data: [
+          { id: 'f-1', title: 'Water Quality Notice' },
+          { id: 'f-2', title: 'Air & Emissions, West' },
+        ],
+        meta: {
+          hasMore: false,
+          totalCount: 2,
+        },
+      },
+    });
+  });
 });

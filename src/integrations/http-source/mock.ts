@@ -2,6 +2,7 @@ import type { DataSource, HttpResponse } from '../../query/nouns.ts';
 import type { FetchHttp, ReadEnv } from '../../query/ports.ts';
 import { DataSourceName, err, ok } from '../../shared/types.ts';
 import {
+  filingFixtures,
   nestedProfileFixture,
   pagedAgencySource,
   pagedItemFixtures,
@@ -77,6 +78,19 @@ const serveFixture = (requestUrl: string, emptyTrailingArmed: { active: boolean 
     }
     if (url.pathname === '/nested_profile') {
       return { status: 200, body: JSON.stringify(nestedProfileFixture) };
+    }
+    if (url.pathname === '/filings') {
+      const includeUrls = url.searchParams.get('include_urls') !== 'false';
+      const items = includeUrls
+        ? filingFixtures
+        : filingFixtures.map(({ id, title }) => ({
+            id,
+            title,
+          }));
+      return {
+        status: 200,
+        body: JSON.stringify({ items, total: items.length, include_urls: includeUrls }),
+      };
     }
   }
 

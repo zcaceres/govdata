@@ -121,6 +121,18 @@ const nestedProfileSchema = z.object({
   }),
 });
 
+const filingRowSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  verify_url: z.string().optional(),
+});
+
+const filingsResponseSchema = z.object({
+  items: z.array(filingRowSchema),
+  total: z.number().int().nonnegative(),
+  include_urls: z.boolean(),
+});
+
 export const sparseRowFixtures: readonly z.infer<typeof sparseRowSchema>[] = [
   { id: 'r1', title: 'Clean Water', notes: null },
   { id: 'r2', title: 'Air "Check", West', notes: 'Line 1\nLine 2', category: 'water|air' },
@@ -133,6 +145,19 @@ export const nestedProfileFixture: z.infer<typeof nestedProfileSchema> = {
     hazards: ['choking', 'fire'],
   },
 };
+
+export const filingFixtures: readonly z.infer<typeof filingRowSchema>[] = [
+  {
+    id: 'f-1',
+    title: 'Water Quality Notice',
+    verify_url: 'https://report-agency.mock.gov/filings/f-1',
+  },
+  {
+    id: 'f-2',
+    title: 'Air & Emissions, West',
+    verify_url: 'https://report-agency.mock.gov/filings/f-2?rev=2&fmt=html',
+  },
+];
 
 export const sampleAgencySource: DataSource = {
   name: DataSourceName('sample-agency'),
@@ -353,6 +378,34 @@ export const reportAgencySource: DataSource = {
       extractResult: (parsed) => ({
         data: parsed,
         meta: { hasMore: false },
+      }),
+    }),
+    defineEndpoint({
+      name: EndpointName('filings'),
+      description: 'Agency filings with optional per-row and query-level provenance URLs',
+      params: {
+        include_urls: {
+          kind: 'boolean',
+          required: false,
+          description: 'Include verifiable upstream URLs on records and metadata (defaults to true)',
+        },
+      },
+      responseFields: ['id', 'title', 'verify_url'],
+      buildRequest: (params) => {
+        const url = new URL('https://report-agency.mock.gov/filings');
+        if (typeof params.include_urls === 'boolean') {
+          url.searchParams.set('include_urls', String(params.include_urls));
+        }
+        return { method: 'GET', url: url.toString() };
+      },
+      responseSchema: filingsResponseSchema,
+      extractResult: (parsed, context) => ({
+        data: parsed.items,
+        meta: {
+          hasMore: false,
+          totalCount: parsed.total,
+          ...(parsed.include_urls && context?.requestUrl !== undefined ? { verifyUrl: context.requestUrl } : {}),
+        },
       }),
     }),
   ],

@@ -3,7 +3,7 @@
 sample-agency (aliases: sa) auth=none endpoints=2
 secure-agency (aliases: sec) auth=required(SECURE_API_KEY) endpoints=1
 paged-agency (aliases: pg) auth=none endpoints=3
-report-agency (aliases: ra) auth=none endpoints=2
+report-agency (aliases: ra) auth=none endpoints=3
 
 > query secure-agency reports
 error: authentication: missing required environment variable "SECURE_API_KEY" for data source "secure-agency"

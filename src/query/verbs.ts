@@ -9,7 +9,6 @@ import {
   type HttpResponse,
   MAX_RETRIES,
   MAX_RETRY_AFTER_MS,
-  type PageInfo,
   type PaginationStep,
   type ParamDescriptor,
   type ParamSpec,
@@ -17,6 +16,7 @@ import {
   type QueryError,
   type QueryRequest,
   type QueryResult,
+  type QueryResultMeta,
   type RawParamValue,
   RETRY_BASE_DELAY_MS,
   type RetryDecision,
@@ -155,25 +155,174 @@ const parseParamValue = (
   }
 };
 
-export const redactSecrets = (text: string, secrets: readonly string[]): string => {
+const hasAsciiControlChar = (value: string): boolean => {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+};
+
+const addEncodedVariants = (variantSet: Set<string>, value: string): void => {
+  if (value === '') return;
+  variantSet.add(value);
+  const uriEncoded = encodeURI(value);
+  variantSet.add(uriEncoded);
+  variantSet.add(encodeURIComponent(uriEncoded));
+  const queryUrl = new URL('https://x/');
+  queryUrl.search = `?k=${value}`;
+  const urlQueryEncoded = queryUrl.search.slice(3);
+  if (urlQueryEncoded !== '') {
+    variantSet.add(urlQueryEncoded);
+    variantSet.add(encodeURIComponent(urlQueryEncoded));
+  }
+  const directQueryHref = new URL(`https://x/?k=${value}`).href.slice('https://x/?k='.length);
+  if (directQueryHref !== '') {
+    variantSet.add(directQueryHref);
+    variantSet.add(encodeURIComponent(directQueryHref));
+  }
+  const pctEncoded = encodeURIComponent(value);
+  variantSet.add(pctEncoded);
+  const doublePct = encodeURIComponent(pctEncoded);
+  variantSet.add(doublePct);
+  variantSet.add(encodeURIComponent(doublePct));
+  const formEncoded = new URLSearchParams({ k: value }).toString().slice(2);
+  variantSet.add(formEncoded);
+  const doubleForm = encodeURIComponent(formEncoded);
+  variantSet.add(doubleForm);
+  variantSet.add(encodeURIComponent(doubleForm));
+};
+
+const collectSecretVariants = (secrets: readonly string[]): readonly string[] => {
   const variantSet = new Set<string>();
   for (const secret of secrets) {
     if (secret === '') continue;
-    variantSet.add(secret);
-    variantSet.add(encodeURIComponent(secret));
+    addEncodedVariants(variantSet, secret);
     const trimmed = secret.trim();
     if (trimmed !== '' && trimmed !== secret) {
-      variantSet.add(trimmed);
-      variantSet.add(encodeURIComponent(trimmed));
+      addEncodedVariants(variantSet, trimmed);
     }
   }
-  const variants = [...variantSet].sort((a, b) => b.length - a.length);
+  return [...variantSet].sort((a, b) => b.length - a.length);
+};
+
+const escapeRegexChar = (ch: string): string => ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const hexDigitPattern = (ch: string): string => (/[a-fA-F]/.test(ch) ? `[${ch.toLowerCase()}${ch.toUpperCase()}]` : ch);
+
+const compileVariantPattern = (variant: string): RegExp => {
+  let pattern = '';
+  for (let i = 0; i < variant.length; i++) {
+    if (variant[i] === '%') {
+      if (variant.slice(i, i + 3).toUpperCase() === '%25') {
+        let end = i + 3;
+        while (end + 3 < variant.length && variant.slice(end, end + 2) === '25') {
+          end += 2;
+        }
+        if (end + 1 < variant.length && /^[0-9a-fA-F]{2}$/.test(variant.slice(end, end + 2))) {
+          pattern += `${variant.slice(i, end)}${hexDigitPattern(variant[end] ?? '')}${hexDigitPattern(variant[end + 1] ?? '')}`;
+          i = end + 1;
+          continue;
+        }
+      }
+      if (i + 2 < variant.length && /^[0-9a-fA-F]{2}$/.test(variant.slice(i + 1, i + 3))) {
+        pattern += `%${hexDigitPattern(variant[i + 1] ?? '')}${hexDigitPattern(variant[i + 2] ?? '')}`;
+        i += 2;
+        continue;
+      }
+    }
+    pattern += escapeRegexChar(variant[i] ?? '');
+  }
+  return new RegExp(pattern, 'g');
+};
+
+export const redactSecrets = (text: string, secrets: readonly string[]): string => {
+  const variants = collectSecretVariants(secrets);
 
   let redacted = text;
   for (const variant of variants) {
-    redacted = redacted.split(variant).join('***');
+    if (variant.includes('%')) {
+      redacted = redacted.replace(compileVariantPattern(variant), '***');
+    } else {
+      redacted = redacted.split(variant).join('***');
+    }
   }
   return redacted;
+};
+
+const utf8LenientDecoder = new TextDecoder('utf-8', { fatal: false });
+
+const decodePercentLenient = (input: string): string =>
+  input.replace(/(?:%[0-9a-fA-F]{2})+/g, (run) => {
+    const bytes = new Uint8Array(run.length / 3);
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = Number.parseInt(run.slice(i * 3 + 1, i * 3 + 3), 16);
+    }
+    return utf8LenientDecoder.decode(bytes);
+  });
+
+const decodeIteratively = (input: string, maxDepth = 3): readonly string[] => {
+  const forms = new Set<string>([input]);
+  let frontier: string[] = [input];
+  for (let i = 0; i < maxDepth && frontier.length > 0; i++) {
+    const nextFrontier: string[] = [];
+    for (const current of frontier) {
+      for (const candidate of [current, current.replaceAll('+', ' ')]) {
+        const decoded = decodePercentLenient(candidate);
+        if (!forms.has(decoded)) {
+          forms.add(decoded);
+          nextFrontier.push(decoded);
+        }
+      }
+    }
+    frontier = nextFrontier;
+  }
+  return [...forms];
+};
+
+const sanitizeVerifyUrl = (candidate: string | undefined, secrets: readonly string[]): string | undefined => {
+  if (candidate === undefined) return undefined;
+  const trimmed = candidate.trim();
+  if (trimmed === '' || hasAsciiControlChar(trimmed)) return undefined;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return undefined;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return undefined;
+  if (parsed.username !== '' || parsed.password !== '') return undefined;
+
+  const variants = collectSecretVariants(secrets);
+  if (variants.length > 0) {
+    const patterns = variants.map((variant) => (variant.includes('%') ? compileVariantPattern(variant) : undefined));
+    const surfaces = new Set<string>([
+      ...decodeIteratively(trimmed),
+      ...decodeIteratively(parsed.href),
+      ...decodeIteratively(parsed.pathname),
+      ...decodeIteratively(parsed.search),
+      ...decodeIteratively(parsed.hash),
+    ]);
+    for (const [key, value] of parsed.searchParams.entries()) {
+      for (const form of decodeIteratively(key)) surfaces.add(form);
+      for (const form of decodeIteratively(value)) surfaces.add(form);
+    }
+    for (const surface of surfaces) {
+      for (let i = 0; i < variants.length; i++) {
+        const variant = variants[i];
+        if (variant === undefined) continue;
+        const regex = patterns[i];
+        if (regex !== undefined) {
+          regex.lastIndex = 0;
+          if (regex.test(surface)) return undefined;
+        } else if (surface.includes(variant)) {
+          return undefined;
+        }
+      }
+    }
+  }
+
+  return trimmed;
 };
 
 export const buildCatalog = (sources: readonly DataSource[]): Result<SourceCatalog, QueryError> => {
@@ -487,7 +636,7 @@ export const completeQuery = (prepared: Query, raw: HttpResponse): Result<QueryR
     });
   }
 
-  const validated = prepared.endpoint.parseResponse(parsedJson);
+  const validated = prepared.endpoint.parseResponse(parsedJson, { requestUrl: prepared.httpRequest.url });
   if (!validated.ok) {
     return err({
       kind: 'upstream',
@@ -496,11 +645,18 @@ export const completeQuery = (prepared: Query, raw: HttpResponse): Result<QueryR
     });
   }
 
+  const { verifyUrl: rawVerifyUrl, ...restMeta } = validated.value.meta;
+  const safeVerifyUrl = sanitizeVerifyUrl(rawVerifyUrl, prepared.secrets);
+  const meta: QueryResultMeta = {
+    ...restMeta,
+    ...(safeVerifyUrl !== undefined ? { verifyUrl: safeVerifyUrl } : {}),
+  };
+
   return ok({
     source: prepared.source,
     endpoint: prepared.endpoint.name,
     data: validated.value.data,
-    meta: validated.value.meta,
+    meta,
   });
 };
 
@@ -512,10 +668,11 @@ export const validateMaxPages = (maxPages: number | undefined): Result<number, Q
   return ok(maxPages);
 };
 
-export const stripContinuation = (meta: PageInfo): PageInfo => ({
+export const stripContinuation = (meta: QueryResultMeta): QueryResultMeta => ({
   hasMore: false,
   ...(meta.totalCount !== undefined ? { totalCount: meta.totalCount } : {}),
   ...(meta.totalPages !== undefined ? { totalPages: meta.totalPages } : {}),
+  ...(meta.verifyUrl !== undefined ? { verifyUrl: meta.verifyUrl } : {}),
 });
 
 const withParam = (
