@@ -169,4 +169,42 @@ describe('formatResult (QC-13, QC-14, D7, D19)', () => {
     expect(formatResult(emptyObj, 'csv')).toBe('');
     expect(formatResult(emptyObj, 'summary')).toBe('sample-agency.detail: 0 results');
   });
+
+  it('preserves per-row verify_url across JSON, Markdown, and CSV and preserves meta.verifyUrl in JSON (QC-15, D7, D22)', () => {
+    const withUrls: QueryResult<readonly Record<string, unknown>[]> = {
+      source: DataSourceName('report-agency'),
+      endpoint: EndpointName('filings'),
+      data: [
+        { id: 'f-1', title: 'Notice', verify_url: 'https://report-agency.mock.gov/filings/f-1' },
+        { id: 'f-2', title: 'Air, West', verify_url: 'https://report-agency.mock.gov/filings/f-2?a=1&b=2|3' },
+      ],
+      meta: { hasMore: false, totalCount: 2, verifyUrl: 'https://report-agency.mock.gov/filings' },
+    };
+
+    expect(formatResult(withUrls, 'json')).toBe(
+      JSON.stringify({
+        source: 'report-agency',
+        endpoint: 'filings',
+        data: withUrls.data,
+        meta: { hasMore: false, totalCount: 2, verifyUrl: 'https://report-agency.mock.gov/filings' },
+      }),
+    );
+
+    expect(formatResult(withUrls, 'markdown')).toBe(
+      [
+        '| id | title | verify_url |',
+        '| --- | --- | --- |',
+        '| f-1 | Notice | https://report-agency.mock.gov/filings/f-1 |',
+        '| f-2 | Air, West | https://report-agency.mock.gov/filings/f-2?a=1&b=2\\|3 |',
+      ].join('\n'),
+    );
+
+    expect(formatResult(withUrls, 'csv')).toBe(
+      [
+        'id,title,verify_url',
+        'f-1,Notice,https://report-agency.mock.gov/filings/f-1',
+        'f-2,"Air, West",https://report-agency.mock.gov/filings/f-2?a=1&b=2|3',
+      ].join('\n'),
+    );
+  });
 });

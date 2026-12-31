@@ -77,11 +77,15 @@ progress, and every slice has a scenario in `scenarios/query-core/`.
    newline escaping), RFC 4180 CSV, summary text, empty-result (`[]`, `{}`, `null`) and null-cell rendering, and
    dedicated structured renderers for nested or non-tabular results without `[object Object]`. Covers QC-13 and QC-14.
    ([runbook](runbook.md), `scenarios/query-core/04-output-formatters.txt`)
+5. **Provenance URLs (`verify_url`):** Optional per-row `verify_url` preservation across JSON, Markdown, and CSV,
+   optional query-level `meta.verifyUrl` forwarded via `ResponseContext` and preserved across pagination, and strict
+   omission of malformed, non-HTTP(S), control-char, credential-bearing, or secret-bearing links alongside hardened
+   multi-encoding secret redaction (`I3`, `D22`). Covers QC-15.
+   ([runbook](runbook.md), `scenarios/query-core/05-provenance-urls.txt`)
 
 ### Next
 
-- **Provenance URLs (`verify_url`):** Support optional per-row `verify_url` preservation across formats and optional
-  query-level `verifyUrl` on `Query Result` metadata (`meta`), omitting them when unavailable. From QC-15, D22.
+*(None — all planned slices for `query-core` are `Done`.)*
 
 ## Deferred
 

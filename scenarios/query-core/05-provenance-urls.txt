@@ -1,0 +1,33 @@
+# Query an Endpoint with per-row verify_url and query-level meta.verifyUrl (QC-15, D7, D22)
+> query ra filings
+{"source":"report-agency","endpoint":"filings","data":[{"id":"f-1","title":"Water Quality Notice","verify_url":"https://report-agency.mock.gov/filings/f-1"},{"id":"f-2","title":"Air & Emissions, West","verify_url":"https://report-agency.mock.gov/filings/f-2?rev=2&fmt=html"}],"meta":{"hasMore":false,"totalCount":2,"verifyUrl":"https://report-agency.mock.gov/filings"}}
+
+# Preserve per-row verify_url and meta.verifyUrl in JSON output (QC-15, D7, D22)
+> format json
+{"source":"report-agency","endpoint":"filings","data":[{"id":"f-1","title":"Water Quality Notice","verify_url":"https://report-agency.mock.gov/filings/f-1"},{"id":"f-2","title":"Air & Emissions, West","verify_url":"https://report-agency.mock.gov/filings/f-2?rev=2&fmt=html"}],"meta":{"hasMore":false,"totalCount":2,"verifyUrl":"https://report-agency.mock.gov/filings"}}
+
+# Preserve per-row verify_url in Markdown table output (QC-15, D7, D19, D22)
+> format markdown
+| id | title | verify_url |
+| --- | --- | --- |
+| f-1 | Water Quality Notice | https://report-agency.mock.gov/filings/f-1 |
+| f-2 | Air & Emissions, West | https://report-agency.mock.gov/filings/f-2?rev=2&fmt=html |
+
+# Preserve per-row verify_url in CSV output with RFC 4180 quoting (QC-15, D7, D19, D22)
+> format csv
+id,title,verify_url
+f-1,Water Quality Notice,https://report-agency.mock.gov/filings/f-1
+f-2,"Air & Emissions, West",https://report-agency.mock.gov/filings/f-2?rev=2&fmt=html
+
+# Omit provenance URLs when the Endpoint has no verifiable upstream links (QC-15, D22)
+> query ra filings include_urls=false
+{"source":"report-agency","endpoint":"filings","data":[{"id":"f-1","title":"Water Quality Notice"},{"id":"f-2","title":"Air & Emissions, West"}],"meta":{"hasMore":false,"totalCount":2}}
+
+> format markdown
+| id | title |
+| --- | --- |
+| f-1 | Water Quality Notice |
+| f-2 | Air & Emissions, West |
+
+> query sample-agency records code=00421 limit=1
+{"source":"sample-agency","endpoint":"records","data":[{"code":"00421","title":"Clean Water Grant","status":"open","active":true}],"meta":{"hasMore":false,"totalCount":2}}

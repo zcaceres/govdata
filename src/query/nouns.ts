@@ -97,6 +97,10 @@ export type PageInfo = {
   readonly truncated?: boolean;
 };
 
+export type QueryResultMeta = PageInfo & {
+  readonly verifyUrl?: string;
+};
+
 export type PaginationSpec =
   | { readonly kind: 'page'; readonly pageParam: string }
   | { readonly kind: 'offset'; readonly offsetParam: string }
@@ -104,8 +108,8 @@ export type PaginationSpec =
 
 export type PaginationStep =
   | { readonly action: 'next'; readonly nextParams: Readonly<Record<string, RawParamValue>> }
-  | { readonly action: 'done'; readonly meta: PageInfo }
-  | { readonly action: 'truncated'; readonly meta: PageInfo };
+  | { readonly action: 'done'; readonly meta: QueryResultMeta }
+  | { readonly action: 'truncated'; readonly meta: QueryResultMeta };
 
 export type PaginateOptions = {
   readonly maxPages?: number;
@@ -113,7 +117,7 @@ export type PaginateOptions = {
 
 export type ParsedEndpointResponse<TData = unknown> = {
   readonly data: TData;
-  readonly meta: PageInfo;
+  readonly meta: QueryResultMeta;
 };
 
 export type OutputFormat = 'json' | 'markdown' | 'csv' | 'summary';
@@ -124,6 +128,10 @@ export type ResultFormatters<TData = unknown> = {
   readonly summary?: (result: QueryResult<TData>) => string;
 };
 
+export type ResponseContext = {
+  readonly requestUrl: string;
+};
+
 export type Endpoint<TData = unknown> = {
   readonly name: EndpointName;
   readonly description: string;
@@ -132,7 +140,7 @@ export type Endpoint<TData = unknown> = {
   readonly pagination?: PaginationSpec;
   readonly formatters?: ResultFormatters;
   readonly buildRequest: (params: ValidatedParams, credential?: string) => HttpRequest;
-  readonly parseResponse: (json: unknown) => Result<ParsedEndpointResponse<TData>, string>;
+  readonly parseResponse: (json: unknown, context?: ResponseContext) => Result<ParsedEndpointResponse<TData>, string>;
 };
 
 export type EndpointDefinition<TResponse, TData> = {
@@ -144,7 +152,7 @@ export type EndpointDefinition<TResponse, TData> = {
   readonly formatters?: ResultFormatters;
   readonly buildRequest: (params: ValidatedParams, credential?: string) => HttpRequest;
   readonly responseSchema: z.ZodType<TResponse>;
-  readonly extractResult: (parsed: TResponse) => ParsedEndpointResponse<TData>;
+  readonly extractResult: (parsed: TResponse, context?: ResponseContext) => ParsedEndpointResponse<TData>;
 };
 
 /** Constructs a typed Endpoint whose response parser validates JSON against its Zod schema. */
@@ -158,7 +166,7 @@ export const defineEndpoint = <TResponse, TData>(
   ...(definition.pagination !== undefined ? { pagination: definition.pagination } : {}),
   ...(definition.formatters !== undefined ? { formatters: definition.formatters } : {}),
   buildRequest: definition.buildRequest,
-  parseResponse: (json: unknown): Result<ParsedEndpointResponse<TData>, string> => {
+  parseResponse: (json: unknown, context?: ResponseContext): Result<ParsedEndpointResponse<TData>, string> => {
     const parsed = definition.responseSchema.safeParse(json);
     if (!parsed.success) {
       const detail = parsed.error.issues
@@ -166,7 +174,7 @@ export const defineEndpoint = <TResponse, TData>(
         .join('; ');
       return err(detail);
     }
-    return ok(definition.extractResult(parsed.data));
+    return ok(definition.extractResult(parsed.data, context));
   },
 });
 
@@ -229,7 +237,7 @@ export type QueryResult<TData = unknown> = {
   readonly source: DataSourceName;
   readonly endpoint: EndpointName;
   readonly data: TData;
-  readonly meta: PageInfo;
+  readonly meta: QueryResultMeta;
 };
 
 export type QueryError =

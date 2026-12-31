@@ -22,6 +22,7 @@ All external systems are mocked in memory starting from their fixtures; run `res
 | `scenarios/query-core/02-errors-auth-and-retries.txt` | Missing credential refusal, secret redaction on upstream 401/403, bounded 429/5xx retries with deterministic backoff, 60s Retry-After ceiling, daily quota immediate fail, and timeout/network transport errors [QC-7, QC-8, QC-10] |
 | `scenarios/query-core/03-normalized-pagination.txt` | Normalized Page Info across page/offset/hasNext sources without fabricated totals, lazy page iteration, empty trailing-page stop, max-pages truncation & resumption, and mid-stream error propagation [QC-11, QC-12] |
 | `scenarios/query-core/04-output-formatters.txt` | JSON, Markdown (full column union, pipe/newline escaping), CSV (RFC 4180 quoting), summary text, empty-result consistency, and dedicated structured renderers for nested payloads [QC-13, QC-14] |
+| `scenarios/query-core/05-provenance-urls.txt` | Optional per-row `verify_url` preservation across JSON, Markdown, and CSV, query-level `meta.verifyUrl` attachment, and omission when no verifiable upstream link exists [QC-15] |
 
 ```bash
 bun run harness run scenarios/query-core
