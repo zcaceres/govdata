@@ -1,0 +1,109 @@
+# Discover all five DOGE Endpoints and inspect payments and statistics schemas (DG-1, DG-2, D6, D25, I1)
+> inspect-endpoint doge
+source: doge (aliases: none) auth=none
+endpoint: grants - List cancelled federal grants with savings data
+endpoint: contracts - List cancelled federal contracts with savings data
+endpoint: leases - List cancelled federal leases with savings data
+endpoint: payments - List federal payment line items with filtering support
+endpoint: statistics - Payment counts aggregated by agency, request date, and organization
+
+> inspect-endpoint doge payments
+source: doge
+endpoint: payments - List federal payment line items with filtering support
+param: sort_by (enum[amount|date], optional) - Field to sort results by
+param: sort_order (enum[asc|desc], optional) - Sort direction
+param: page (number, optional) - 1-based page number (minimum 1, default 1)
+param: per_page (number, optional) - Items per page (1 to 500, default 100)
+param: filter (enum[agency_name|date|org_name], optional) - Field to filter payments by (requires filter_value)
+param: filter_value (string, optional) - Value to match for filter (requires filter)
+responseFields: payment_date, payment_amt, agency_name, award_description, fain, recipient_justification, agency_lead_justification, org_name, generated_unique_award_id
+
+> inspect-endpoint doge statistics
+source: doge
+endpoint: statistics - Payment counts aggregated by agency, request date, and organization
+responseFields: agency, request_date, org_names
+
+# Query filtered payments preserving negative refunds, multiline justifications, and meta.verifyUrl without row verify_url (DG-8, D7, D25, D27)
+> query doge payments filter=agency_name filter_value=NASA sort_by=amount sort_order=asc per_page=1
+{"source":"doge","endpoint":"payments","data":[{"payment_date":"05/12/2025","payment_amt":-151.88,"agency_name":"NASA","award_description":"21-EEJ21-0005  TOWARD ENVIRONMENTALLY AND SOCIALLY EQUITABLE STORMWATER MANAGEMENT FEES","fain":"80NSSC22K1670","recipient_justification":"This refund request is due to effort adjustments during the closeout review.","agency_lead_justification":"Refund to government","org_name":"TEXAS A&M UNIVERSITY CORPUS CHRISTI","generated_unique_award_id":"ASST_NON_80NSSC22K1670_8000"}],"meta":{"hasMore":true,"next":{"kind":"page","page":2},"totalCount":2,"totalPages":2,"verifyUrl":"https://api.doge.gov/payments?sort_by=amount&sort_order=asc&per_page=1&filter=agency_name&filter_value=NASA"}}
+
+> paginate all doge payments filter=agency_name filter_value=NASA sort_by=amount sort_order=asc per_page=1
+{"source":"doge","endpoint":"payments","data":[{"payment_date":"05/12/2025","payment_amt":-151.88,"agency_name":"NASA","award_description":"21-EEJ21-0005  TOWARD ENVIRONMENTALLY AND SOCIALLY EQUITABLE STORMWATER MANAGEMENT FEES","fain":"80NSSC22K1670","recipient_justification":"This refund request is due to effort adjustments during the closeout review.","agency_lead_justification":"Refund to government","org_name":"TEXAS A&M UNIVERSITY CORPUS CHRISTI","generated_unique_award_id":"ASST_NON_80NSSC22K1670_8000"},{"payment_date":"05/12/2025","payment_amt":4265.06,"agency_name":"NASA","award_description":"21-PMMST21-0002 - UPGRADE PRECIPITATION FEATURE DATABASES","fain":"80NSSC22K0591","recipient_justification":"Reimbursement for Grant 80NSSC22K0591.\nSalaries and budget approved.","agency_lead_justification":"The payment request aligns with the proposal budget and is approved.\n","org_name":"TEXAS A&M UNIVERSITY CORPUS CHRISTI","generated_unique_award_id":"ASST_NON_80NSSC22K0591_8000"}],"meta":{"hasMore":false,"totalCount":2,"totalPages":2,"verifyUrl":"https://api.doge.gov/payments?sort_by=amount&sort_order=asc&page=2&per_page=1&filter=agency_name&filter_value=NASA"}}
+
+# Refuse unsupported filter fields, invalid sort_by, and unmatched filter / filter_value pairs locally (DG-9, D6, D25, I2)
+> query doge payments filter=recipient filter_value=NASA
+error: validation: parameter "filter" must be one of: agency_name, date, org_name (got "recipient")
+
+> query doge payments filter=agency_name
+error: validation: parameter "filter_value" is required when "filter" is provided
+
+> query doge payments filter_value=NASA
+error: validation: parameter "filter" is required when "filter_value" is provided
+
+> query doge payments sort_by=savings
+error: validation: parameter "sort_by" must be one of: amount, date (got "savings")
+
+> query doge payments unknown_param=1
+error: validation: unknown parameter "unknown_param"
+
+# Query payment statistics, refuse pagination and unknown parameters upfront (DG-10, D7, D21, D25, D27, I2)
+> query doge statistics
+{"source":"doge","endpoint":"statistics","data":{"agency":[{"agency_name":"HHS-NATIONAL INSTITUTES OF HEALTH","count":65817},{"agency_name":"NASA","count":3265}],"request_date":[{"date":"04/30/2025","count":10919},{"date":"05/06/2025","count":10287}],"org_names":[{"org_name":"UNIVERSITY OF PITTSBURGH, THE","count":4965},{"org_name":"JOHNS HOPKINS UNIVERSITY","count":2399}]},"meta":{"hasMore":false,"verifyUrl":"https://api.doge.gov/payments/statistics"}}
+
+> query doge statistics page=1
+error: validation: unknown parameter "page"
+
+> paginate all doge statistics
+error: validation: endpoint "doge.statistics" does not support pagination
+
+# Format payment statistics using dedicated Markdown, CSV, and summary renderers (DG-11, D7, D19, D28)
+> format markdown
+**Agencies**
+| agency_name | count |
+| --- | --- |
+| HHS-NATIONAL INSTITUTES OF HEALTH | 65817 |
+| NASA | 3265 |
+**Request Dates**
+| date | count |
+| --- | --- |
+| 04/30/2025 | 10919 |
+| 05/06/2025 | 10287 |
+**Organizations**
+| org_name | count |
+| --- | --- |
+| UNIVERSITY OF PITTSBURGH, THE | 4965 |
+| JOHNS HOPKINS UNIVERSITY | 2399 |
+
+> format csv
+category,name,count
+agency,HHS-NATIONAL INSTITUTES OF HEALTH,65817
+agency,NASA,3265
+request_date,04/30/2025,10919
+request_date,05/06/2025,10287
+org_names,"UNIVERSITY OF PITTSBURGH, THE",4965
+org_names,JOHNS HOPKINS UNIVERSITY,2399
+
+> format summary
+doge.statistics: 2 agencies, 2 dates, 2 organizations
+
+# Accept defensive null beta fields on payments and statistics (DG-6, D26)
+> doge next-null-fields
+next doge response will include null beta record fields
+
+> query doge payments per_page=1
+{"source":"doge","endpoint":"payments","data":[{"payment_date":null,"payment_amt":null,"agency_name":null,"award_description":null,"fain":null,"recipient_justification":null,"agency_lead_justification":null,"org_name":null,"generated_unique_award_id":null}],"meta":{"hasMore":false,"totalCount":1,"totalPages":1,"verifyUrl":"https://api.doge.gov/payments?per_page=1"}}
+
+> doge next-null-fields
+next doge response will include null beta record fields
+
+> query doge statistics
+{"source":"doge","endpoint":"statistics","data":{"agency":[{"agency_name":null,"count":null}],"request_date":[{"date":null,"count":null}],"org_names":[{"org_name":null,"count":null}]},"meta":{"hasMore":false,"verifyUrl":"https://api.doge.gov/payments/statistics"}}
+
+> format csv
+category,name,count
+agency,,
+request_date,,
+org_names,,
+
+> format summary
+doge.statistics: 1 agencies, 1 dates, 1 organizations

@@ -1,0 +1,124 @@
+# Discover doge in the Source Catalog and inspect its savings Endpoints (DG-1, DG-2, D6, D9, D25, I1)
+> list-sources
+sample-agency (aliases: sa) auth=none endpoints=2
+secure-agency (aliases: sec) auth=required(SECURE_API_KEY) endpoints=1
+paged-agency (aliases: pg) auth=none endpoints=3
+report-agency (aliases: ra) auth=none endpoints=3
+doge (aliases: none) auth=none endpoints=5
+
+> inspect-endpoint doge
+source: doge (aliases: none) auth=none
+endpoint: grants - List cancelled federal grants with savings data
+endpoint: contracts - List cancelled federal contracts with savings data
+endpoint: leases - List cancelled federal leases with savings data
+endpoint: payments - List federal payment line items with filtering support
+endpoint: statistics - Payment counts aggregated by agency, request date, and organization
+
+> inspect-endpoint doge grants
+source: doge
+endpoint: grants - List cancelled federal grants with savings data
+param: sort_by (enum[savings|value|date], optional) - Field to sort results by
+param: sort_order (enum[asc|desc], optional) - Sort direction
+param: page (number, optional) - 1-based page number (minimum 1, default 1)
+param: per_page (number, optional) - Items per page (1 to 500, default 100)
+responseFields: date, agency, recipient, value, savings, link, description, verify_url
+
+# Query cancelled grants with sorting and page size, checking meta.verifyUrl and per-row verify_url (DG-3, D7, D22, D25, D27)
+> query doge grants sort_by=savings sort_order=desc per_page=2
+{"source":"doge","endpoint":"grants","data":[{"date":"3/1/2025","agency":"USAID","recipient":"GAVI FOUNDATION","value":2630000000,"savings":1750000000,"link":"https://usaspending.gov/award/ASST_NON_7200GH22IO00006_7200","description":"New GAVI Alliance PIO Agreement","verify_url":"https://usaspending.gov/award/ASST_NON_7200GH22IO00006_7200"},{"date":"3/23/2025","agency":"Department of Health and Human Services","recipient":"TX DEPT OF STATE HEALTH SERVICES","value":1535405092,"savings":877628206,"link":null,"description":"CK19-1904 Epidemiology and Laboratory Capacity"}],"meta":{"hasMore":true,"next":{"kind":"page","page":2},"totalCount":3,"totalPages":2,"verifyUrl":"https://api.doge.gov/savings/grants?sort_by=savings&sort_order=desc&per_page=2"}}
+
+> format summary
+doge.grants: 2 results (total: 3)
+
+# Query cancelled contracts: valid fpds_link populates verify_url while empty fpds_link omits it (DG-3, D22, D27)
+> query doge contracts
+{"source":"doge","endpoint":"contracts","data":[{"piid":"N0016423F3004","agency":"Navy","vendor":"Booz Allen Hamilton","value":220306334,"description":"Professional support services for PEO USC.","fpds_status":"FUNDING ONLY ACTION","fpds_link":"https://www.fpds.gov/ezsearch/jsp/viewLinkController.jsp?agencyID=9700&PIID=N0016423F3004&modNumber=P00031&idvAgencyID=&idvPIID=N0017819D7264&contractType=AWARD","deleted_date":"10/3/2025","savings":6529798,"verify_url":"https://www.fpds.gov/ezsearch/jsp/viewLinkController.jsp?agencyID=9700&PIID=N0016423F3004&modNumber=P00031&idvAgencyID=&idvPIID=N0017819D7264&contractType=AWARD"},{"piid":"Multiple PIIDs BIM","agency":"Department of Defense","vendor":"Multiple","value":12500000000,"description":"BIM","fpds_status":"NOT FOUND IN FPDS","fpds_link":"","deleted_date":"6/27/2025","savings":4000000000}],"meta":{"hasMore":false,"totalCount":2,"totalPages":1,"verifyUrl":"https://api.doge.gov/savings/contracts"}}
+
+# Query cancelled leases: attaches meta.verifyUrl without fabricating per-row verify_url (DG-3, D22, D27)
+> query doge leases
+{"source":"doge","endpoint":"leases","data":[{"date":"1/30/2025","location":"SAN DIEGO, CA","sq_ft":9563,"description":"True Termination- Vacant Space Buyout","value":348817,"savings":4742953,"agency":"BU ALC TOB FRMS XPL"},{"date":"2/25/2025","location":"HYATTSVILLE, MD","sq_ft":76372,"description":"True Termination- Move to Federal Space","value":2568071,"savings":4390347,"agency":"DEPT OF TREASURY-BUREAU OF THE FISCAL SERVICE"}],"meta":{"hasMore":false,"totalCount":2,"totalPages":1,"verifyUrl":"https://api.doge.gov/savings/leases"}}
+
+# Paginate across multiple pages using upstream totals and handle out-of-range empty pages cleanly (DG-5, D5, D16, I4)
+> paginate all doge grants per_page=2
+{"source":"doge","endpoint":"grants","data":[{"date":"3/1/2025","agency":"USAID","recipient":"GAVI FOUNDATION","value":2630000000,"savings":1750000000,"link":"https://usaspending.gov/award/ASST_NON_7200GH22IO00006_7200","description":"New GAVI Alliance PIO Agreement","verify_url":"https://usaspending.gov/award/ASST_NON_7200GH22IO00006_7200"},{"date":"3/23/2025","agency":"Department of Health and Human Services","recipient":"TX DEPT OF STATE HEALTH SERVICES","value":1535405092,"savings":877628206,"link":null,"description":"CK19-1904 Epidemiology and Laboratory Capacity"},{"date":"3/31/2025","agency":"USAID","recipient":"WORLD HEALTH ORGANIZATION","value":1021000000,"savings":781361172,"link":"https://usaspending.gov/award/ASST_NON_7200GH22IO00003_7200","description":"WHO Polio and Immunization II","verify_url":"https://usaspending.gov/award/ASST_NON_7200GH22IO00003_7200"}],"meta":{"hasMore":false,"totalCount":3,"totalPages":2,"verifyUrl":"https://api.doge.gov/savings/grants?page=2&per_page=2"}}
+
+> query doge grants page=99 per_page=2
+{"source":"doge","endpoint":"grants","data":[],"meta":{"hasMore":false,"totalCount":3,"totalPages":2,"verifyUrl":"https://api.doge.gov/savings/grants?page=99&per_page=2"}}
+
+> paginate all doge grants page=99 per_page=2
+{"source":"doge","endpoint":"grants","data":[],"meta":{"hasMore":false,"totalCount":3,"totalPages":2,"verifyUrl":"https://api.doge.gov/savings/grants?page=99&per_page=2"}}
+
+> doge next-empty-trailing-page
+next doge paginated sequence will include an empty trailing page
+
+> paginate all doge grants per_page=2
+{"source":"doge","endpoint":"grants","data":[{"date":"3/1/2025","agency":"USAID","recipient":"GAVI FOUNDATION","value":2630000000,"savings":1750000000,"link":"https://usaspending.gov/award/ASST_NON_7200GH22IO00006_7200","description":"New GAVI Alliance PIO Agreement","verify_url":"https://usaspending.gov/award/ASST_NON_7200GH22IO00006_7200"},{"date":"3/23/2025","agency":"Department of Health and Human Services","recipient":"TX DEPT OF STATE HEALTH SERVICES","value":1535405092,"savings":877628206,"link":null,"description":"CK19-1904 Epidemiology and Laboratory Capacity"},{"date":"3/31/2025","agency":"USAID","recipient":"WORLD HEALTH ORGANIZATION","value":1021000000,"savings":781361172,"link":"https://usaspending.gov/award/ASST_NON_7200GH22IO00003_7200","description":"WHO Polio and Immunization II","verify_url":"https://usaspending.gov/award/ASST_NON_7200GH22IO00003_7200"}],"meta":{"hasMore":false,"totalCount":3,"totalPages":3,"verifyUrl":"https://api.doge.gov/savings/grants?page=2&per_page=2"}}
+
+# Refuse out-of-bounds, invalid-enum, and unknown parameters locally before upstream fetch (DG-4, D6, D15, D25, I2)
+> query doge grants per_page=501
+error: validation: parameter "per_page" must be at most 500 (got "501")
+
+> query doge grants per_page=0
+error: validation: parameter "per_page" must be at least 1 (got "0")
+
+> query doge leases page=0
+error: validation: parameter "page" must be at least 1 (got "0")
+
+> query doge grants page=9007199254740992
+error: validation: parameter "page" must be an integer (got "9007199254740992")
+
+> query doge grants page=1.00000000000000001
+error: validation: parameter "page" must be an integer (got "1.00000000000000001")
+
+> query doge contracts sort_by=invalid
+error: validation: parameter "sort_by" must be one of: savings, value, date (got "invalid")
+
+> query doge contracts sort_order=up
+error: validation: parameter "sort_order" must be one of: asc, desc (got "up")
+
+> query doge grants unknown_field=1
+error: validation: unknown parameter "unknown_field"
+
+# Accept null values defensively in beta DOGE record fields (DG-6, D26)
+> doge next-null-fields
+next doge response will include null beta record fields
+
+> query doge leases per_page=1
+{"source":"doge","endpoint":"leases","data":[{"date":null,"location":null,"sq_ft":null,"description":null,"value":null,"savings":null,"agency":null}],"meta":{"hasMore":false,"totalCount":1,"totalPages":1,"verifyUrl":"https://api.doge.gov/savings/leases?per_page=1"}}
+
+# Handle DOGE HTTP 400 validation envelope, transient 429/5xx retries, malformed JSON, and schema drift (DG-7, D8, D13, D17, D18, D26)
+> doge next-status 400 Schema validation error. Please check the documentation and try again.
+next doge response will fail with HTTP 400
+
+> query doge grants
+error: upstream: HTTP 400 from doge.grants: Schema validation error. Please check the documentation and try again.
+
+> doge next-429 5
+queued doge HTTP 429 (Retry-After: 5)
+
+> query doge leases per_page=1
+{"source":"doge","endpoint":"leases","data":[{"date":"1/30/2025","location":"SAN DIEGO, CA","sq_ft":9563,"description":"True Termination- Vacant Space Buyout","value":348817,"savings":4742953,"agency":"BU ALC TOB FRMS XPL"}],"meta":{"hasMore":true,"next":{"kind":"page","page":2},"totalCount":2,"totalPages":2,"verifyUrl":"https://api.doge.gov/savings/leases?per_page=1"}}
+
+> clock
+2026-01-05T09:00:05.000Z
+
+> doge next-5xx 503 1
+queued 1 doge HTTP 503 responses
+
+> query doge leases per_page=1
+{"source":"doge","endpoint":"leases","data":[{"date":"1/30/2025","location":"SAN DIEGO, CA","sq_ft":9563,"description":"True Termination- Vacant Space Buyout","value":348817,"savings":4742953,"agency":"BU ALC TOB FRMS XPL"}],"meta":{"hasMore":true,"next":{"kind":"page","page":2},"totalCount":2,"totalPages":2,"verifyUrl":"https://api.doge.gov/savings/leases?per_page=1"}}
+
+> clock
+2026-01-05T09:00:06.000Z
+
+> doge next-malformed-json
+next doge response will return malformed JSON
+
+> query doge grants
+error: upstream: malformed JSON response from doge.grants
+
+> doge next-schema-drift
+next doge response will violate the doge response schema
+
+> query doge grants
+error: upstream: response schema mismatch from doge.grants: success: Invalid input: expected true; result: Invalid input: expected object, received undefined; meta: Invalid input: expected object, received undefined
