@@ -10,8 +10,8 @@ Each journey's user-visible behavior lives in its acceptance criteria, which ref
 
 - **query-core:** Library Consumers and callers discover registered Data Sources and Endpoints from the Source Catalog, validate Queries against a single schema, execute read-only HTTP fetches with bounded retries and normalized Page Info, and format canonical Query Results ([acceptance criteria](docs/journeys/query-core/acceptance-criteria.md)).
 - **doge:** Users and agents query cancelled grants, contracts, leases, payments, and payment statistics from the DOGE API with real-response contract fixtures and a live verification probe *(planned)*.
-- **unified-cli:** CLI Users and AI Agents discover and invoke any Data Source through one flag-only `govdata` CLI with three-level `--help`, `--help --json`, output formats, aliases, typo suggestions, actionable `next_step` recovery hints, and semantic exit codes *(planned)*.
-- **mcp-server:** AI Agents discover sources, inspect endpoints, and run bounded read-only queries through `govdata-mcp` progressive-discovery meta-tools with crash-safe errors, actionable `next_step` recovery hints, and output truncation *(planned)*.
+- **unified-cli:** CLI Users and AI Agents discover and invoke any Data Source through one flag-only `govdata` CLI with three-level `--help`, `--help --json`, output formats, aliases, typo suggestions, actionable `nextStep` recovery hints, and semantic exit codes *(planned)*.
+- **mcp-server:** AI Agents discover sources, inspect endpoints, and run bounded read-only queries through `govdata-mcp` progressive-discovery meta-tools with crash-safe errors, actionable `nextStep` recovery hints, and output truncation *(planned)*.
 - **caching:** Shared disk caching for read-only upstream API responses across CLI, MCP, and library callers to cut redundant requests and preserve agency rate budgets *(planned)*.
 - **cpsc:** Users and agents query consumer product recalls and related penalty records from the CPSC SaferProducts API with structured recall formatting and live verification *(planned)*.
 - **federal-register:** Users and agents search Federal Register documents, agencies, public inspection items, and facets with bracket-syntax serialization, URL-length batching, and live verification *(planned)*.
@@ -255,7 +255,7 @@ question is resolved.
 
 ### D24. Actionable `nextStep` recovery hints on errors and empty results
 
-- **Decided (2026-12-30):** Support optional `nextStep` recovery hints on normalized `QueryError` objects and empty-result responses so CLI Users and AI Agents get concrete recovery guidance (such as inspecting an endpoint's schema, setting a missing credential environment variable, or widening/narrowing filters). Implement recovery hint generation and rendering across the `unified-cli` and `mcp-server` journeys (or a dedicated error-recovery slice) while keeping the core error contract consistent across surfaces.
+- **Decided (2026-12-30):** Support optional `nextStep` recovery hints on normalized `QueryError` objects and empty-result responses so CLI Users and AI Agents get concrete recovery guidance (such as inspecting an endpoint's schema, setting a missing credential environment variable, or widening/narrowing filters). Implement recovery hint generation and rendering across the `unified-cli` and `mcp-server` journeys (or a shared error-recovery capability) while keeping the core error contract consistent across surfaces.
 
 ## Undecided Questions
 
