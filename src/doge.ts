@@ -1,0 +1,28 @@
+export {
+  createDoge,
+  type DogeClient,
+  type DogeEndpointName,
+  type DogePaginatedMethod,
+  type DogePaymentsParams,
+  type DogeSavingsParams,
+  doge,
+} from './integrations/doge/facade.ts';
+export {
+  DOGE_BASE_URL,
+  DOGE_MAX_PER_PAGE,
+  DOGE_PAYMENTS_FILTER,
+  DOGE_PAYMENTS_SORT_BY,
+  DOGE_SAVINGS_SORT_BY,
+  DOGE_SORT_ORDER,
+  type DogeContract,
+  type DogeGrant,
+  type DogeLease,
+  type DogeMeta,
+  type DogePayment,
+  type DogeStatistics,
+  dogeSource,
+  extractValidHttpUrl,
+  formatDogeStatisticsCsv,
+  formatDogeStatisticsMarkdown,
+  formatDogeStatisticsSummary,
+} from './integrations/doge/source.ts';
