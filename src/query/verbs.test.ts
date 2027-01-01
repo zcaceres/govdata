@@ -113,6 +113,7 @@ describe('inspectEndpoint (QC-3, QC-4, D6, D20, I1)', () => {
     if (!inspected.ok || inspected.value.kind !== 'endpoint') return;
 
     expect(inspected.value.source).toBe(DataSourceName('sample-agency'));
+    expect(inspected.value.pagination).toBeUndefined();
     expect(inspected.value.params).toEqual([
       { name: 'code', kind: 'string', required: true, description: 'Leading-zero classification code' },
       {
@@ -1189,5 +1190,24 @@ describe('cross-parameter Endpoint.validateParams in prepareQuery (D6, D25)', ()
     );
     expect(validPair.ok).toBe(true);
     expect(buildRequestCalled).toBe(true);
+  });
+
+  it('preserves meta.nextStep across stripContinuation while clearing continuation cursor (D32, D36)', () => {
+    const stripped = stripContinuation({
+      hasMore: true,
+      next: { kind: 'page' as const, page: 2 },
+      totalCount: 10,
+      totalPages: 5,
+      truncated: true,
+      verifyUrl: 'https://agency.gov/filings?page=1',
+      nextStep: 'Widen your agency filter and retry.',
+    });
+    expect(stripped).toEqual({
+      hasMore: false,
+      totalCount: 10,
+      totalPages: 5,
+      verifyUrl: 'https://agency.gov/filings?page=1',
+      nextStep: 'Widen your agency filter and retry.',
+    });
   });
 });

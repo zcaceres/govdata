@@ -501,6 +501,13 @@ const statisticsEndpoint = defineEndpoint({
     markdown: formatDogeStatisticsMarkdown,
     csv: formatDogeStatisticsCsv,
     summary: formatDogeStatisticsSummary,
+    isEmpty: (result) => {
+      const parsed = dogeStatisticsDataSchema.safeParse(result.data);
+      if (!parsed.success) return true;
+      return (
+        parsed.data.agency.length === 0 && parsed.data.request_date.length === 0 && parsed.data.org_names.length === 0
+      );
+    },
   },
   buildRequest: () => ({ method: 'GET', url: `${DOGE_BASE_URL}/payments/statistics` }),
   responseSchema: dogeStatisticsResponseSchema,

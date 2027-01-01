@@ -99,6 +99,7 @@ export type PageInfo = {
 
 export type QueryResultMeta = PageInfo & {
   readonly verifyUrl?: string;
+  readonly nextStep?: string;
 };
 
 export type PaginationSpec =
@@ -126,6 +127,7 @@ export type ResultFormatters<TData = unknown> = {
   readonly markdown?: (result: QueryResult<TData>) => string;
   readonly csv?: (result: QueryResult<TData>) => string;
   readonly summary?: (result: QueryResult<TData>) => string;
+  readonly isEmpty?: (result: QueryResult<TData>) => boolean;
 };
 
 export type ResponseContext = {
@@ -218,6 +220,7 @@ export type EndpointInspection = {
   readonly source: DataSourceName;
   readonly name: EndpointName;
   readonly description: string;
+  readonly pagination?: PaginationSpec;
   readonly params: readonly ParamDescriptor[];
   readonly responseFields: readonly string[];
 };
@@ -244,11 +247,22 @@ export type QueryResult<TData = unknown> = {
 };
 
 export type QueryError =
-  | { readonly kind: 'validation'; readonly message: string }
-  | { readonly kind: 'authentication'; readonly message: string; readonly status?: number }
-  | { readonly kind: 'rate_limit'; readonly message: string; readonly status?: number; readonly retryAfterMs?: number }
-  | { readonly kind: 'upstream'; readonly message: string; readonly status?: number }
-  | { readonly kind: 'transport'; readonly reason: 'timeout' | 'network'; readonly message: string };
+  | { readonly kind: 'validation'; readonly message: string; readonly nextStep?: string }
+  | { readonly kind: 'authentication'; readonly message: string; readonly status?: number; readonly nextStep?: string }
+  | {
+      readonly kind: 'rate_limit';
+      readonly message: string;
+      readonly status?: number;
+      readonly retryAfterMs?: number;
+      readonly nextStep?: string;
+    }
+  | { readonly kind: 'upstream'; readonly message: string; readonly status?: number; readonly nextStep?: string }
+  | {
+      readonly kind: 'transport';
+      readonly reason: 'timeout' | 'network';
+      readonly message: string;
+      readonly nextStep?: string;
+    };
 
 export type RetryDecision =
   | { readonly action: 'retry'; readonly delayMs: number }

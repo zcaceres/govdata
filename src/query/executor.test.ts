@@ -616,4 +616,111 @@ describe('paginatePages and collectPages (QC-11, QC-12, D5, D13, D16, I4)', () =
       'https://agency.gov/filings?page=3',
     ]);
   });
+
+  it('preserves meta.nextStep across collectPages on empty first page, done completion, and empty trailing page (D32, D36)', async () => {
+    const hintedSource: DataSource = {
+      name: DataSourceName('hinted-paged'),
+      aliases: [],
+      auth: { kind: 'none' },
+      endpoints: [
+        defineEndpoint({
+          name: EndpointName('records'),
+          description: 'Paginated records with optional nextStep metadata',
+          params: {
+            page: { kind: 'number', required: false, integer: true, min: 1, description: 'Page' },
+          },
+          responseFields: ['id'],
+          pagination: { kind: 'page', pageParam: 'page' },
+          buildRequest: (params) => ({
+            method: 'GET',
+            url: `https://hinted.gov/records?page=${String(params.page ?? 1)}`,
+          }),
+          responseSchema: z.object({
+            items: z.array(z.object({ id: z.string() })),
+            page: z.number().int().min(1),
+            has_next: z.boolean(),
+            hint: z.string().optional(),
+          }),
+          extractResult: (parsed) => ({
+            data: parsed.items,
+            meta: {
+              hasMore: parsed.has_next,
+              ...(parsed.has_next ? { next: { kind: 'page' as const, page: parsed.page + 1 } } : {}),
+              ...(parsed.hint !== undefined ? { nextStep: parsed.hint } : {}),
+            },
+          }),
+        }),
+      ],
+    };
+    const built = buildCatalog([hintedSource]);
+    if (!built.ok) throw new Error(built.error.message);
+
+    const emptyFirst = await collectPages(
+      built.value,
+      { source: 'hinted-paged', endpoint: 'records', params: {} },
+      {
+        fetchHttp: async () =>
+          ok({
+            status: 200,
+            body: JSON.stringify({ items: [], page: 1, has_next: false, hint: 'Try removing filters.' }),
+          }),
+      },
+    );
+    expect(emptyFirst).toEqual({
+      ok: true,
+      value: {
+        source: DataSourceName('hinted-paged'),
+        endpoint: EndpointName('records'),
+        data: [],
+        meta: { hasMore: false, nextStep: 'Try removing filters.' },
+      },
+    });
+
+    const completed = await collectPages(
+      built.value,
+      { source: 'hinted-paged', endpoint: 'records', params: {} },
+      {
+        fetchHttp: async () =>
+          ok({
+            status: 200,
+            body: JSON.stringify({ items: [{ id: '1' }], page: 1, has_next: false, hint: 'Final page hint.' }),
+          }),
+      },
+    );
+    expect(completed).toEqual({
+      ok: true,
+      value: {
+        source: DataSourceName('hinted-paged'),
+        endpoint: EndpointName('records'),
+        data: [{ id: '1' }],
+        meta: { hasMore: false, nextStep: 'Final page hint.' },
+      },
+    });
+
+    const trailingEmpty = await collectPages(
+      built.value,
+      { source: 'hinted-paged', endpoint: 'records', params: {} },
+      {
+        fetchHttp: async (req) => {
+          const page = Number(new URL(req.url).searchParams.get('page') ?? '1');
+          if (page === 1) {
+            return ok({
+              status: 200,
+              body: JSON.stringify({ items: [{ id: '1' }], page: 1, has_next: true, hint: 'Page-1 hint.' }),
+            });
+          }
+          return ok({ status: 200, body: JSON.stringify({ items: [], page: 2, has_next: false }) });
+        },
+      },
+    );
+    expect(trailingEmpty).toEqual({
+      ok: true,
+      value: {
+        source: DataSourceName('hinted-paged'),
+        endpoint: EndpointName('records'),
+        data: [{ id: '1' }],
+        meta: { hasMore: false, nextStep: 'Page-1 hint.' },
+      },
+    });
+  });
 });

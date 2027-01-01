@@ -374,6 +374,7 @@ export const inspectEndpoint = (
     source: source.name,
     name: endpoint.name,
     description: endpoint.description,
+    ...(endpoint.pagination !== undefined ? { pagination: endpoint.pagination } : {}),
     params,
     responseFields: endpoint.responseFields,
   });
@@ -684,6 +685,7 @@ export const stripContinuation = (meta: QueryResultMeta): QueryResultMeta => ({
   ...(meta.totalCount !== undefined ? { totalCount: meta.totalCount } : {}),
   ...(meta.totalPages !== undefined ? { totalPages: meta.totalPages } : {}),
   ...(meta.verifyUrl !== undefined ? { verifyUrl: meta.verifyUrl } : {}),
+  ...(meta.nextStep !== undefined ? { nextStep: meta.nextStep } : {}),
 });
 
 const withParam = (
