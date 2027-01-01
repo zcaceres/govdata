@@ -1,0 +1,152 @@
+# Unified CLI single-page query execution, flag mapping, formatting, empty-result hints, and error exit codes
+
+# UC-5, UC-8, D6, D15, D20, D29, D30: default compact JSON via alias with leading-zero string, bare boolean, repeated list flags, and --flag=value
+> govdata sa records --code 00421 --active --tags water --tags grant --limit=5
+exit: 0
+stdout: {"source":"sample-agency","endpoint":"records","data":[{"code":"00421","title":"Clean Water Grant","status":"open","active":true}],"meta":{"hasMore":false,"totalCount":1}}
+
+# UC-5, D15, D30: mixing repeated and comma-separated list flags splits tokens consistently and keeps empty-token validation
+> govdata sa records --code 00421 --tags water,grant --tags water
+exit: 0
+stdout: {"source":"sample-agency","endpoint":"records","data":[{"code":"00421","title":"Clean Water Grant","status":"open","active":true}],"meta":{"hasMore":false,"totalCount":1}}
+
+> govdata sa records --code 00421 --tags water, --tags grant
+exit: 1
+stderr: Error: parameter "tags" cannot be empty
+stderr: Next step: Run 'govdata sample-agency records --help' to see valid parameters.
+
+# UC-6, D11, D30, D35: duplicate non-list parameter flags (mixed kebab/snake), duplicate global value flags, and pre-positional parameter flags are refused locally
+> govdata doge grants --per-page 1 --per_page 2
+exit: 1
+stderr: Error: duplicate flag for parameter "per_page".
+stderr: Next step: Specify --per-page only once.
+
+> govdata doge grants --format json --format csv
+exit: 1
+stderr: Error: duplicate flag "--format".
+stderr: Next step: Specify --format only once.
+
+> govdata doge grants --all --max-pages 1 --max-pages 2
+exit: 1
+stderr: Error: duplicate flag "--max-pages".
+stderr: Next step: Specify --max-pages only once.
+
+> govdata --active sa records --code 00421
+exit: 1
+stderr: Error: parameter flag "--active" must appear after <source> <endpoint>.
+stderr: Next step: Run 'govdata <source> <endpoint> [--param value ...]'.
+
+> govdata --code 00421 sa records
+exit: 1
+stderr: Error: parameter flag "--code" must appear after <source> <endpoint>.
+stderr: Next step: Run 'govdata <source> <endpoint> [--param value ...]'.
+
+> govdata sa --code 00421 records
+exit: 1
+stderr: Error: parameter flag "--code" must appear after <source> <endpoint>.
+stderr: Next step: Run 'govdata <source> <endpoint> [--param value ...]'.
+
+# UC-5, UC-8, D22, D27, D29, D30: --json shorthand with mixed --kebab-case and --snake_case flags on DOGE preserves provenance URLs
+> govdata doge grants --sort-by=savings --sort_order desc --per-page 1 --json
+exit: 0
+stdout: {"source":"doge","endpoint":"grants","data":[{"date":"3/1/2025","agency":"USAID","recipient":"GAVI FOUNDATION","value":2630000000,"savings":1750000000,"link":"https://usaspending.gov/award/ASST_NON_7200GH22IO00006_7200","description":"New GAVI Alliance PIO Agreement","verify_url":"https://usaspending.gov/award/ASST_NON_7200GH22IO00006_7200"}],"meta":{"hasMore":true,"next":{"kind":"page","page":2},"totalCount":3,"totalPages":3,"verifyUrl":"https://api.doge.gov/savings/grants?sort_by=savings&sort_order=desc&per_page=1"}}
+
+# UC-9, D7, D11, D19: --format markdown renders tabular column union and escapes special characters
+> govdata ra sparse_rows --format markdown
+exit: 0
+stdout: | id | title | notes | category |
+stdout: | --- | --- | --- | --- |
+stdout: | r1 | Clean Water |  |  |
+stdout: | r2 | Air "Check", West | Line 1<br>Line 2 | water\|air |
+
+# UC-9, D7, D11, D19: --format csv renders RFC 4180 CSV with full column union
+> govdata ra sparse_rows --format csv
+exit: 0
+stdout: id,title,notes,category
+stdout: r1,Clean Water,,
+stdout: r2,"Air ""Check"", West","Line 1
+stdout: Line 2",water|air
+
+# UC-9, D7, D11, D28: --format summary uses dedicated structured renderer on doge statistics
+> govdata doge statistics --format summary
+exit: 0
+stdout: doge.statistics: 2 agencies, 2 dates, 2 organizations
+
+# UC-10, D19, D24, D32, D36: empty JSON result attaches meta.nextStep on stdout with empty stderr
+> govdata ra sparse_rows --empty
+exit: 0
+stdout: {"source":"report-agency","endpoint":"sparse_rows","data":[],"meta":{"hasMore":false,"totalCount":0,"nextStep":"No records matched. Try broadening or removing filter parameters, or run 'govdata report-agency sparse_rows --help'."}}
+
+# UC-10, D19, D24, D32, D36: empty Markdown result preserves D19 stdout and prints advisory Next step on stderr
+> govdata ra sparse_rows --empty --format markdown
+exit: 0
+stdout: No results found.
+stderr: Next step: No records matched. Try broadening or removing filter parameters, or run 'govdata report-agency sparse_rows --help'.
+
+# UC-10, D19, D24, D32, D36: empty CSV result keeps stdout empty and prints advisory Next step on stderr
+> govdata ra sparse_rows --empty --format csv
+exit: 0
+stderr: Next step: No records matched. Try broadening or removing filter parameters, or run 'govdata report-agency sparse_rows --help'.
+
+# UC-10, D11, D32: --quiet suppresses advisory stderr hints on empty non-JSON results
+> govdata ra sparse_rows --empty --format markdown --quiet
+exit: 0
+stdout: No results found.
+
+# UC-6, D30, D35: bare non-boolean parameter flag is refused locally with exit 1
+> govdata sa records --code
+exit: 1
+stderr: Error: flag "--code" requires a value.
+stderr: Next step: Run 'govdata sample-agency records --help' to see valid parameters.
+
+# UC-7, D6, D35, D36, I2: unknown Endpoint parameter flag is refused locally before any upstream call
+> govdata sa records --code 00421 --bogus foo
+exit: 1
+stderr: Error: unknown parameter "bogus".
+stderr: Next step: Run 'govdata sample-agency records --help' to see valid parameters.
+
+# UC-7, D6, D15, D35, D36: missing required Endpoint parameter is refused locally with exit 1
+> govdata sa records
+exit: 1
+stderr: Error: missing required parameter "code"
+stderr: Next step: Run 'govdata sample-agency records --help' to see valid parameters.
+
+# UC-12, D8, D24, D35, D36, I3: missing required credential exits 1 with environment variable Next step hint
+> govdata sec reports
+exit: 1
+stderr: Error: missing required environment variable "SECURE_API_KEY" for data source "secure-agency"
+stderr: Next step: Set the SECURE_API_KEY environment variable and retry.
+
+# UC-12, D8, D35, I3: upstream authentication error redacts secret completely on stderr with exit 1
+> http-source set-env SECURE_API_KEY top-secret-xyz
+env SECURE_API_KEY set
+> http-source next-status 401 Invalid API key {secret}
+next http-source response will fail with HTTP 401
+> govdata sec reports
+exit: 1
+stderr: Error: HTTP 401 from secure-agency.reports: Invalid API key ***
+stderr: Next step: Verify that SECURE_API_KEY is valid and has access, then retry.
+
+# UC-12, D8, D17, D24, D35, D36: unrecoverable rate limit exits 2 with Retry-After Next step hint
+> doge next-429 120
+queued doge HTTP 429 (Retry-After: 120)
+> govdata doge grants --per-page 1
+exit: 2
+stderr: Error: HTTP 429 from doge.grants: retry-after 120s exceeds 60s ceiling
+stderr: Next step: Wait 120s and retry, or narrow your query.
+
+# UC-12, D8, D18, D24, D35, D36: upstream schema drift exits 2 with plain-text stderr and empty stdout
+> doge next-schema-drift
+next doge response will violate the doge response schema
+> govdata doge grants --per-page 1
+exit: 2
+stderr: Error: response schema mismatch from doge.grants: success: Invalid input: expected true; result: Invalid input: expected object, received undefined; meta: Invalid input: expected object, received undefined
+stderr: Next step: Retry later or check the upstream doge API status.
+
+# UC-12, D8, D13, D24, D35, D36: transport timeout exits 2 with timeout Next step hint
+> doge next-timeout
+queued doge timeout failure
+> govdata doge grants --per-page 1
+exit: 2
+stderr: Error: request timed out after 30000ms for doge.grants
+stderr: Next step: Retry later or narrow your query to reduce upstream response time.
