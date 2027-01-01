@@ -10,7 +10,7 @@ Each journey's user-visible behavior lives in its acceptance criteria, which ref
 
 - **query-core:** Library Consumers and callers discover registered Data Sources and Endpoints from the Source Catalog, validate Queries against a single schema, execute read-only HTTP fetches with bounded retries and normalized Page Info, and format canonical Query Results ([acceptance criteria](docs/journeys/query-core/acceptance-criteria.md)).
 - **doge:** Users and agents query cancelled grants, contracts, leases, payments, and payment statistics from the DOGE API with real-response contract fixtures and a live verification probe ([acceptance criteria](docs/journeys/doge/acceptance-criteria.md)).
-- **unified-cli:** CLI Users and AI Agents discover and invoke any Data Source through one flag-only `govdata` CLI with three-level `--help`, `--help --json`, output formats, aliases, typo suggestions, actionable `nextStep` recovery hints, and semantic exit codes *(planned)*.
+- **unified-cli:** CLI Users and AI Agents discover and invoke any Data Source through one flag-only `govdata` CLI with three-level `--help`, `--help --json`, output formats, opt-in `--all` pagination, aliases, typo suggestions, actionable `nextStep` recovery hints, and semantic exit codes ([acceptance criteria](docs/journeys/unified-cli/acceptance-criteria.md)).
 - **mcp-server:** AI Agents discover sources, inspect endpoints, and run bounded read-only queries through `govdata-mcp` progressive-discovery meta-tools with crash-safe errors, actionable `nextStep` recovery hints, and output truncation *(planned)*.
 - **caching:** Shared disk caching for read-only upstream API responses across CLI, MCP, and library callers to cut redundant requests and preserve agency rate budgets *(planned)*.
 - **cpsc:** Users and agents query consumer product recalls and related penalty records from the CPSC SaferProducts API with structured recall formatting and live verification *(planned)*.
@@ -273,6 +273,38 @@ question is resolved.
 
 - **Decided (2026-12-30):** Format `doge.statistics` using a dedicated structured renderer (`D7`) that produces three headed Markdown tables (`Agencies`, `Request Dates`, and `Organizations`), flat `category,name,count` rows in CSV, and `doge.statistics: <n> agencies, <m> dates, <k> organizations` in summary text.
 
+### D29. Default compact JSON output and `--json` shorthand
+
+- **Decided (2026-12-31):** Default `govdata` query output to compact JSON (`--format json`) regardless of whether stdout is a terminal or pipe so humans, scripts, and AI Agents receive predictable output. Treat `--json` as shorthand for `--format json` on queries and as the machine-readable discovery flag when paired with `--help` (`--help --json`).
+
+### D30. Long-flag syntax, placement, duplicates, and kebab/snake parameter mapping
+
+- **Decided (2026-12-31):** Accept long flags only (no single-letter short flags) in both `--flag value` and `--flag=value` forms, resolving both `--kebab-case` and exact `snake_case` flag spellings to the Endpoint's declared parameter names. Require Endpoint parameter flags to appear after `<source> <endpoint>` (refusing non-global flags before `<source> <endpoint>` with exit code `1`) while allowing known global flags anywhere in the invocation. Support repeated flags and comma-separated tokens (including mixed forms) for list parameters and bare `--flag` (parsed as `"true"`) for boolean parameters, preserving raw flag strings until schema-typed validation (`D6`, `D15`) and rejecting extra positional arguments beyond `<source>` and `<endpoint>`. Refuse duplicate value-taking global flags (`--format`, `--max-pages`) and duplicate non-list Endpoint parameter flags (including mixed kebab/snake spellings and repeated boolean parameters) locally with exit code `1`, while allowing idempotent repeated global boolean flags (`--quiet`, `--json`, `--all`, `--help`, `--version`).
+
+### D31. Single-page default with opt-in `--all` pagination
+
+- **Decided (2026-12-31):** Keep single-page queries as the default on CLI and MCP surfaces rather than auto-paginating implicitly. Expose opt-in full pagination on the CLI via `--all` with an optional `--max-pages <n>` cap defaulting to 100 pages (`D13`), refusing pagination upfront on non-paginated Endpoints (`D21`).
+
+### D32. Empty-result `nextStep` hints and `--quiet` behavior
+
+- **Decided (2026-12-31):** Attach optional `nextStep` recovery hints on normalized `QueryError` objects and on empty-result `Query Result` metadata (`meta.nextStep`) so JSON and agent callers receive recovery guidance directly (`D24`). Keep empty-result stdout output unchanged for Markdown, CSV, and summary (`D19`), printing non-JSON empty-result `nextStep` hints as advisory lines on stderr instead, and use `--quiet` to suppress advisory stderr hints while preserving stdout data and fatal errors on stderr.
+
+### D33. Missing subcommands, help/version flags, typo suggestions, and conflicting CLI flags
+
+- **Decided (2026-12-31):** Treat bare `govdata` as top-level help (exit `0`) and `govdata <source>` without an endpoint or flags as source-level help (exit `0`) when `<source>` resolves in the Source Catalog. Require `--version` to be invoked alone and allow only `--json` alongside `--help`, refusing any other flags or arguments with exit code `1`. Refuse unknown sources or endpoints with exit code `1`, available choices, and a fuzzy `"Did you mean ...?"` suggestion when a close match exists (matching unknown Data Sources against both canonical names and registered aliases and suggesting the closest matching identifier), and refuse conflicting global flags (`--json` paired with a non-`json` `--format`, or `--max-pages` without `--all`) with exit code `1`.
+
+### D34. Progressive `--help --json` metadata and static `govdata` executable
+
+- **Decided (2026-12-31):** Emit progressive, schema-derived JSON discovery metadata for `--help --json` at all three levels: top level (`name`, `version`, `sources`), source level (`source`, `aliases`, `auth`, `endpoints`), and endpoint level (`source`, `endpoint`, `description`, `pagination`, `params`, `responseFields`), all derived from the single Source Catalog (`D6`, `I1`). Ship a runnable `govdata` CLI binary entrypoint wired directly to the statically registered Data Sources (`D1`, `D9`), starting with `doge` and automatically surfacing each newly registered Data Source.
+
+### D35. Plain-text redacted CLI errors on `stderr`
+
+- **Decided (2026-12-31):** Write all CLI errors as redacted plain text to `stderr` with empty `stdout`, even when `--format json` or `--json` is active, keeping `stdout` strictly for query output, `--help`, and `--version` (`I3`). Include available choices, a `"Did you mean ...?"` suggestion when applicable (`D33`), and an actionable `Next step:` line when a recovery hint applies (`D24`), exiting with semantic codes `1` (validation or authentication), `2` (upstream, rate-limit, or transport), or `3` (unexpected internal error) (`D8`).
+
+### D36. Shared `nextStep` fields with surface-specific recovery phrasing
+
+- **Decided (2026-12-31):** Carry optional `nextStep` fields on `QueryError` and `QueryResultMeta` in the shared query contract (`D24`, `D32`), while generating surface-specific recovery phrasing at each delivery surface. CLI hints suggest concrete `govdata` invocations or environment variable fixes, allowing `mcp-server` to attach MCP-specific recovery hints on the same fields later.
+
 ## Undecided Questions
 
 | # | Question | Meanwhile |
@@ -282,7 +314,6 @@ question is resolved.
 | U3 | Should DOL Open Data API v4 expose dynamic catalog-driven dataset queries, statically typed schemas for core agencies (OSHA, MSHA, WHD), or both? (For `dol` journey.) | Support anonymous `/datasets` catalog discovery plus curated typed schemas for core agencies. |
 | U4 | Which NAICS vintage years (`2022` only vs. `2022`/`2017`/`2012`) should be supported, and should built SQLite files be generated on demand rather than committed to git? (For `naics` journey.) | Default to 2022 NAICS generated on demand via `refresh reference dataset`. |
 | U5 | Should `govdata` add proactive client-side token-bucket rate limiting per Data Source in addition to reactive HTTP 429/5xx retries (`D17`)? | Rely on reactive bounded retries with `Retry-After` (`D17`). |
-| U6 | Should CLI and MCP auto-paginate internally up to a sane row cap by default, or keep single-page queries as the default with opt-in pagination (`D5`, `D13`)? | Keep single-page queries as the default and use explicit `paginate` capped at 100 pages (`D13`). |
 | U7 | Should `govdata` standardize cross-source date/unit normalization and semantic data-trap guards (such as quarterly vs. YTD disambiguation, restated filings, XBRL tag renames, and variable-code lookups) as a shared core contract or handle them per Data Source adapter? | Handle upstream data quirks per Data Source adapter and verify against live upstream responses (`D4`). |
 | U8 | Should `govdata-mcp` and `inspect endpoint` add keyword search across all Endpoints, a short MCP handshake guide, and run-verified example inputs in Endpoint descriptions (`D2`, `D6`)? | Use `list sources`, `inspect endpoint` (parameter schema and response fields), and `query` (`D2`, `D6`). |
 | U9 | Should the unified CLI (`D11`) support universal client-side `--fields` column projection and a global `--limit` flag across all Data Sources? | Support `--format json\|markdown\|csv\|summary` and endpoint-declared limit parameters (`D11`). |
@@ -294,3 +325,4 @@ One-line pointers so older references to a `U#` still resolve to the decision th
 
 | # | Resolved by |
 |---|---|
+| U6 | D31 |
