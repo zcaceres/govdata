@@ -3,10 +3,14 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "bin": {
+    "govdata": "./src/bin/govdata.ts"
+  },
   "engines": {
     "node": ">=22.18"
   },
   "scripts": {
+    "govdata": "node --disable-warning=ExperimentalWarning src/bin/govdata.ts",
     "harness": "node --disable-warning=ExperimentalWarning cli/main.ts",
     "probe:doge": "node --disable-warning=ExperimentalWarning scripts/probe-doge.ts",
     "test": "vitest run",

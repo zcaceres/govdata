@@ -1,3 +1,7 @@
+export { defaultCatalog, defaultDataSources } from './catalog.ts';
+export type { CliCommand, CliExitCode, CliOutcome, CliParseError } from './cli/nouns.ts';
+export { type RunCliOptions, runCli } from './cli/runner.ts';
+export { parseCliArgs } from './cli/verbs.ts';
 export {
   createDoge,
   type DogeClient,
