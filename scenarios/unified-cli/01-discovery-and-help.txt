@@ -1,0 +1,192 @@
+# Unified CLI discovery, three-level help, version, typo suggestions, and syntax refusals
+
+# UC-1, D11: --version prints SemVer version to stdout and exits 0
+> govdata --version
+exit: 0
+stdout: 0.0.0
+
+# UC-2, D11, D20, D33: top-level --help prints sources, aliases, auth, endpoint counts, and global flags
+> govdata --help
+exit: 0
+stdout: Usage: govdata <source> <endpoint> [--param value ...]
+stdout:
+stdout: Data sources:
+stdout:   sample-agency (aliases: sa)  2 endpoints  auth: none
+stdout:   secure-agency (aliases: sec)  1 endpoint  auth: required (SECURE_API_KEY)
+stdout:   paged-agency (aliases: pg)  3 endpoints  auth: none
+stdout:   report-agency (aliases: ra)  3 endpoints  auth: none
+stdout:   doge  5 endpoints  auth: none
+stdout:
+stdout: Global flags:
+stdout:   --help                   Show help (top, source, or endpoint level)
+stdout:   --json                   Output JSON (shorthand for --format json, or with --help)
+stdout:   --format <format>        Output format (json, markdown, csv, summary; default: json)
+stdout:   --all                    Collect all pages on paginated endpoints
+stdout:   --max-pages <n>          Maximum pages to collect with --all (default: 100)
+stdout:   --quiet                  Suppress advisory hints on stderr
+stdout:   --version                Print version and exit
+
+# UC-2, D11, D33: bare govdata with no arguments shows top-level help and exits 0
+> govdata
+exit: 0
+stdout: Usage: govdata <source> <endpoint> [--param value ...]
+stdout:
+stdout: Data sources:
+stdout:   sample-agency (aliases: sa)  2 endpoints  auth: none
+stdout:   secure-agency (aliases: sec)  1 endpoint  auth: required (SECURE_API_KEY)
+stdout:   paged-agency (aliases: pg)  3 endpoints  auth: none
+stdout:   report-agency (aliases: ra)  3 endpoints  auth: none
+stdout:   doge  5 endpoints  auth: none
+stdout:
+stdout: Global flags:
+stdout:   --help                   Show help (top, source, or endpoint level)
+stdout:   --json                   Output JSON (shorthand for --format json, or with --help)
+stdout:   --format <format>        Output format (json, markdown, csv, summary; default: json)
+stdout:   --all                    Collect all pages on paginated endpoints
+stdout:   --max-pages <n>          Maximum pages to collect with --all (default: 100)
+stdout:   --quiet                  Suppress advisory hints on stderr
+stdout:   --version                Print version and exit
+
+# UC-2, D6, D11, D29, D34, I1: top-level --help --json emits compact machine-readable catalog metadata
+> govdata --help --json
+exit: 0
+stdout: {"name":"govdata","version":"0.0.0","sources":[{"name":"sample-agency","aliases":["sa"],"auth":{"kind":"none"},"endpointCount":2},{"name":"secure-agency","aliases":["sec"],"auth":{"kind":"required","envVar":"SECURE_API_KEY"},"endpointCount":1},{"name":"paged-agency","aliases":["pg"],"auth":{"kind":"none"},"endpointCount":3},{"name":"report-agency","aliases":["ra"],"auth":{"kind":"none"},"endpointCount":3},{"name":"doge","aliases":[],"auth":{"kind":"none"},"endpointCount":5}]}
+
+# UC-3, D6, D11, D20, D33, I1: source-level help by canonical name
+> govdata doge --help
+exit: 0
+stdout: Usage: govdata doge <endpoint> [--param value ...]
+stdout: Auth: none
+stdout:
+stdout: Endpoints:
+stdout:   grants  List cancelled federal grants with savings data
+stdout:   contracts  List cancelled federal contracts with savings data
+stdout:   leases  List cancelled federal leases with savings data
+stdout:   payments  List federal payment line items with filtering support
+stdout:   statistics  Payment counts aggregated by agency, request date, and organization
+
+# UC-3, D6, D11, D20, D33, I1: source invocation without endpoint resolves alias and shows source-level help
+> govdata sa
+exit: 0
+stdout: Usage: govdata sample-agency <endpoint> [--param value ...]
+stdout: Aliases: sa
+stdout: Auth: none
+stdout:
+stdout: Endpoints:
+stdout:   records  Search sample agency records
+stdout:   detail  Fetch a single sample agency record by id
+
+# UC-3, D6, D11, D20, D29, D34, I1: source-level --help --json via alias emits canonical source metadata
+> govdata sec --help --json
+exit: 0
+stdout: {"source":"secure-agency","aliases":["sec"],"auth":{"kind":"required","envVar":"SECURE_API_KEY"},"endpoints":[{"name":"reports","description":"List authenticated agency compliance reports"}]}
+
+# UC-4, D6, D11, D20, I1: endpoint-level --help derives parameter flags, bounds, enums, pagination, and response fields from schema
+> govdata doge grants --help
+exit: 0
+stdout: Usage: govdata doge grants [--param value ...]
+stdout: List cancelled federal grants with savings data
+stdout: Pagination: page (via --page)
+stdout:
+stdout: Parameters:
+stdout:   --sort-by <enum: savings|value|date>  Field to sort results by (optional)
+stdout:   --sort-order <enum: asc|desc>  Sort direction (optional)
+stdout:   --page <integer >= 1>  1-based page number (minimum 1, default 1) (optional)
+stdout:   --per-page <integer 1..500>  Items per page (1 to 500, default 100) (optional)
+stdout:
+stdout: Response fields: date, agency, recipient, value, savings, link, description, verify_url
+
+# UC-4, D6, D11, D20, I1: endpoint-level --help for a non-paginated zero-parameter endpoint
+> govdata doge statistics --help
+exit: 0
+stdout: Usage: govdata doge statistics [--param value ...]
+stdout: Payment counts aggregated by agency, request date, and organization
+stdout: Pagination: none
+stdout:
+stdout: Parameters: none
+stdout:
+stdout: Response fields: agency, request_date, org_names
+
+# UC-4, D6, D11, D20, D29, D34, I1: endpoint-level --help --json via alias emits full schema-derived metadata
+> govdata sa records --help --json
+exit: 0
+stdout: {"source":"sample-agency","endpoint":"records","description":"Search sample agency records","pagination":null,"params":[{"name":"code","kind":"string","required":true,"description":"Leading-zero classification code"},{"name":"limit","kind":"number","required":false,"description":"Maximum records to return","integer":true,"min":1,"max":100},{"name":"active","kind":"boolean","required":false,"description":"Filter to active records"},{"name":"tags","kind":"string[]","required":false,"description":"Filter by one or more tags"},{"name":"status","kind":"enum","required":false,"description":"Record status","values":["open","closed"]}],"responseFields":["code","title","status","active"]}
+
+# UC-12, D8, D24, D33, D35, D36: misspelled Data Source suggests close match and prints Next step on stderr with exit 1
+> govdata dog --help
+exit: 1
+stderr: Error: unknown data source "dog". Available: sample-agency, secure-agency, paged-agency, report-agency, doge.
+stderr: Did you mean "doge"?
+stderr: Next step: Run 'govdata --help' to list available data sources.
+
+# UC-12, D8, D24, D33, D35, D36: distant unknown Data Source omits Did you mean while keeping Next step
+> govdata zzzzzz
+exit: 1
+stderr: Error: unknown data source "zzzzzz". Available: sample-agency, secure-agency, paged-agency, report-agency, doge.
+stderr: Next step: Run 'govdata --help' to list available data sources.
+
+# UC-12, D8, D24, D33, D35, D36: misspelled Endpoint via alias suggests close match under canonical Data Source
+> govdata sa recors --help
+exit: 1
+stderr: Error: unknown endpoint "recors" for data source "sample-agency". Available: records, detail.
+stderr: Did you mean "records"?
+stderr: Next step: Run 'govdata sample-agency --help' to list available endpoints.
+
+# UC-6, D11, D30, D35: short flags are refused locally on stderr with exit 1
+> govdata -h
+exit: 1
+stderr: Error: short flags are not supported (got "-h"). Use long flags such as --help.
+stderr: Next step: Run 'govdata --help' to see supported global flags.
+
+# UC-6, D11, D30, D35: extra positional arguments beyond source and endpoint are refused locally
+> govdata doge grants extra --help
+exit: 1
+stderr: Error: unexpected positional argument "extra". Pass parameters as long flags (--param value).
+stderr: Next step: Run 'govdata doge grants --help' to see valid parameters.
+
+# UC-6, D29, D33, D35: conflicting --json and non-json --format is refused locally
+> govdata doge grants --json --format csv
+exit: 1
+stderr: Error: cannot combine --json with --format csv.
+stderr: Next step: Use either --json or --format <json|markdown|csv|summary>.
+
+# UC-6, D31, D33, D35: --max-pages without --all is refused locally
+> govdata doge grants --max-pages 2
+exit: 1
+stderr: Error: --max-pages requires --all.
+stderr: Next step: Pass --all alongside --max-pages <n> to collect multiple pages.
+
+# UC-12, D8, D20, D24, D33, D35, D36: alias typo matches registered alias in Did you mean
+> govdata SEC --help
+exit: 1
+stderr: Error: unknown data source "SEC". Available: sample-agency, secure-agency, paged-agency, report-agency, doge.
+stderr: Did you mean "sec"?
+stderr: Next step: Run 'govdata --help' to list available data sources.
+
+# UC-6, D11, D33, D35: extra arguments alongside --version are refused locally
+> govdata --version a b c
+exit: 1
+stderr: Error: unexpected argument "a" with --version.
+stderr: Next step: Run 'govdata --version' on its own.
+
+# UC-6, D11, D33, D35: stray flags alongside --help are refused locally
+> govdata doge --help --quiet
+exit: 1
+stderr: Error: unexpected flag "--quiet" with --help.
+stderr: Next step: Use '--help' or '--help --json' without query flags.
+
+# UC-6, D7, D11, D35: missing --format value, invalid --format, and invalid --max-pages are refused locally
+> govdata doge grants --format
+exit: 1
+stderr: Error: flag "--format" requires a value.
+stderr: Next step: Pass --format json, markdown, csv, or summary.
+
+> govdata doge grants --format xml
+exit: 1
+stderr: Error: unknown output format "xml" (expected json, markdown, csv, or summary).
+stderr: Next step: Use --format json, markdown, csv, or summary.
+
+> govdata doge grants --all --max-pages 0
+exit: 1
+stderr: Error: --max-pages must be a positive integer (got "0").
+stderr: Next step: Pass a positive whole number such as --max-pages 5.

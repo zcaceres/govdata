@@ -1,4 +1,5 @@
 import type { Command } from '../command.ts';
+import { govdataCommand } from './cli.ts';
 import { clock } from './clock.ts';
 import { dogeCommand } from './doge.ts';
 import { httpSourceCommand } from './http-source.ts';
@@ -14,6 +15,7 @@ export const commands: Readonly<Record<string, Command>> = {
   query: queryCommand,
   paginate: paginateCommand,
   format: formatCommand,
+  govdata: govdataCommand,
   clock,
   'http-source': httpSourceCommand,
   doge: dogeCommand,

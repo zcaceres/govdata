@@ -1,0 +1,52 @@
+# Unified CLI opt-in --all / --max-pages pagination, truncation, empty pages, mid-stream failure, and upfront non-paginated refusal
+
+# UC-11, D5, D16, D31, I4: --all collects all pages across a page-based Endpoint and reports upstream totals with hasMore false
+> govdata pg by_page --all
+exit: 0
+stdout: {"source":"paged-agency","endpoint":"by_page","data":[{"id":"item-1","name":"Alpha"},{"id":"item-2","name":"Beta"},{"id":"item-3","name":"Gamma"},{"id":"item-4","name":"Delta"},{"id":"item-5","name":"Epsilon"}],"meta":{"hasMore":false,"totalCount":5,"totalPages":3}}
+
+# UC-11, D5, D13, D16, D31, I4: --all --max-pages bounds offset-based collection without fabricating totals and preserves next cursor
+> govdata pg by_offset --all --max-pages 2
+exit: 0
+stdout: {"source":"paged-agency","endpoint":"by_offset","data":[{"id":"item-1","name":"Alpha"},{"id":"item-2","name":"Beta"},{"id":"item-3","name":"Gamma"},{"id":"item-4","name":"Delta"}],"meta":{"hasMore":true,"next":{"kind":"offset","offset":4},"truncated":true}}
+
+# UC-11, D7, D13, D16, D31: --all --max-pages formats collected records as summary text with [truncated] indicator
+> govdata doge grants --per-page 1 --all --max-pages 2 --format summary
+exit: 0
+stdout: doge.grants: 2 results (total: 3) [truncated]
+
+# UC-11, D7, D16, D31: --all --max-pages formats collected records as a Markdown table
+> govdata pg by_page --all --max-pages 2 --format markdown
+exit: 0
+stdout: | id | name |
+stdout: | --- | --- |
+stdout: | item-1 | Alpha |
+stdout: | item-2 | Beta |
+stdout: | item-3 | Gamma |
+stdout: | item-4 | Delta |
+
+# UC-11, D5, D16, D31: --all stops cleanly without yielding an empty trailing page
+> http-source next-empty-trailing-page
+next paginated sequence will include an empty trailing page
+> govdata pg by_page --all --format summary
+exit: 0
+stdout: paged-agency.by_page: 5 results (total: 5)
+
+# UC-10, UC-11, D19, D24, D31, D32: --all returning zero records on the first page attaches meta.nextStep cleanly
+> govdata doge grants --page 99 --all
+exit: 0
+stdout: {"source":"doge","endpoint":"grants","data":[],"meta":{"hasMore":false,"totalCount":3,"totalPages":1,"verifyUrl":"https://api.doge.gov/savings/grants?page=99","nextStep":"No records matched. Try broadening or removing filter parameters, or run 'govdata doge grants --help'."}}
+
+# UC-11, UC-12, D8, D16, D31, D35: mid-stream failure on a subsequent page exits 2 with empty stdout and plain-text stderr
+> http-source fail-on-call 2 400 Bad page cursor
+call 2 will fail with HTTP 400
+> govdata pg by_page --all
+exit: 2
+stderr: Error: HTTP 400 from paged-agency.by_page: Bad page cursor
+stderr: Next step: Retry later or check the upstream paged-agency API status.
+
+# UC-11, D21, D31, D35, D36: --all on a non-paginated Endpoint is refused locally upfront with exit 1
+> govdata doge statistics --all
+exit: 1
+stderr: Error: endpoint "doge.statistics" does not support pagination
+stderr: Next step: Run 'govdata doge statistics --help' to see valid parameters.
